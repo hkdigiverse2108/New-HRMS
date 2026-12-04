@@ -3,7 +3,7 @@ from typing import Optional
 from app.schemas.settings import SettingsCreateOrUpdate, SettingsResponse, BrandingSettings
 from app.services.settings import SettingsService
 from app.controllers.auth import get_current_employee
-from app.redis.service import get_cache, set_cache, clear_pattern
+from app.redis.service import get_cache, set_cache, clear_pattern, delete_cache
 import os
 import re
 import shutil
@@ -49,6 +49,7 @@ async def update_settings(
 ):
     check_admin_role(current_user)
     res = await SettingsService.update_settings(data)
+    await delete_cache("settings:company")
     await clear_pattern("settings:*")
     return res
 
@@ -77,6 +78,7 @@ async def upload_company_logo(
 
     update_dto = SettingsCreateOrUpdate(**current_settings)
     res = await SettingsService.update_settings(update_dto)
+    await delete_cache("settings:company")
     await clear_pattern("settings:*")
     return res
 
@@ -105,6 +107,7 @@ async def upload_authorized_signature(
 
     update_dto = SettingsCreateOrUpdate(**current_settings)
     res = await SettingsService.update_settings(update_dto)
+    await delete_cache("settings:company")
     await clear_pattern("settings:*")
     return res
 
@@ -134,6 +137,7 @@ async def upload_company_letterhead(
 
     update_dto = SettingsCreateOrUpdate(**current_settings)
     res = await SettingsService.update_settings(update_dto)
+    await delete_cache("settings:company")
     await clear_pattern("settings:*")
     return res
 

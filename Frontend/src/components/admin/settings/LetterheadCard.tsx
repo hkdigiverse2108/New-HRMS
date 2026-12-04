@@ -1,17 +1,22 @@
 import React, { useState, useEffect, useRef } from "react";
-import { FileText, Upload, Trash2, Loader2, Image as ImageIcon } from "lucide-react";
+import { FileText, Upload, Trash2, Loader2, Image as ImageIcon, FolderOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";
-import { getApiUrl } from "@/lib/config";
+import { getMediaUrl } from "@/lib/config";
+import { ImageLibraryModal } from "@/components/common/ImageLibraryModal";
+import { useAuth } from "@/components/auth/AuthContext";
 
 export function LetterheadCard({ className }: { className?: string }) {
+  const { user } = useAuth();
+  const isAdmin = ["admin", "superadmin", "subadmin"].includes((user?.role || "").toLowerCase());
   const [letterheadUrl, setLetterheadUrl] = useState<string | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [cacheBust, setCacheBust] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const openFilePicker = () => {
@@ -43,14 +48,28 @@ export function LetterheadCard({ className }: { className?: string }) {
 
   const getFullImageUrl = (url: string | null) => {
     if (!url) return "";
-    let full = url;
-    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("data:") && !url.startsWith("blob:")) {
-      const base = getApiUrl().replace(/\/+$/, "");
-      full = `${base}${url.startsWith("/") ? "" : "/"}${url}`;
-    }
-    if (full.startsWith("data:") || full.startsWith("blob:")) return full;
+    if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+    const full = getMediaUrl(url);
+    if (!full) return "";
     const sep = full.includes("?") ? "&" : "?";
     return `${full}${sep}v=${cacheBust}`;
+  };
+
+  // Select letterhead from existing uploaded images
+  const handleSelectFromLibrary = async (selectedUrl: string) => {
+    try {
+      setIsUploading(true);
+      await api.put("/settings", { letterhead_url: selectedUrl });
+      setLetterheadUrl(selectedUrl);
+      setCacheBust(Date.now());
+      window.dispatchEvent(new Event("letterhead-updated"));
+      toast.success("Letterhead updated from uploads!");
+    } catch (err: any) {
+      console.error("Failed to select letterhead from uploads:", err);
+      toast.error(err?.message || "Failed to update letterhead");
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   // Upload letterhead using POST /settings/letterhead (key: 'file')
@@ -77,6 +96,7 @@ export function LetterheadCard({ className }: { className?: string }) {
       if (updatedUrl) {
         setLetterheadUrl(updatedUrl);
         setCacheBust(Date.now());
+        window.dispatchEvent(new Event("letterhead-updated"));
         toast.success("Letterhead updated successfully!");
       } else {
         // Fallback re-fetch from /settings
@@ -84,6 +104,7 @@ export function LetterheadCard({ className }: { className?: string }) {
         if (fresh?.letterhead_url) {
           setLetterheadUrl(fresh.letterhead_url);
           setCacheBust(Date.now());
+          window.dispatchEvent(new Event("letterhead-updated"));
         }
         toast.success("Letterhead updated!");
       }
@@ -142,7 +163,20 @@ export function LetterheadCard({ className }: { className?: string }) {
           disabled={isUploading}
         />
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsLibraryOpen(true)}
+              disabled={isUploading}
+              className="inline-flex items-center gap-1.5 bg-background hover:bg-muted text-foreground/85 hover:text-foreground px-3.5 py-2 rounded-xl text-sm font-semibold border border-border shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+              title="Choose from previously uploaded images"
+            >
+              <FolderOpen className="w-4 h-4 text-primary" />
+              <span>Choose from Uploads</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={openFilePicker}
@@ -230,6 +264,15 @@ export function LetterheadCard({ className }: { className?: string }) {
           </button>
         </div>
       )}
+
+      <ImageLibraryModal
+        isOpen={isLibraryOpen}
+        onClose={() => setIsLibraryOpen(false)}
+        onSelect={handleSelectFromLibrary}
+        currentValue={letterheadUrl}
+        defaultFolder="settings"
+        title="Choose Company Letterhead"
+      />
     </div>
   );
 }
