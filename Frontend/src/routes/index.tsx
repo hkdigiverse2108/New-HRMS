@@ -81,6 +81,7 @@ import { GlobalModalProvider } from "@/components/GlobalModalContext";
 import { GlobalModalManager } from "@/components/GlobalModalManager";
 import { useAuth } from "@/components/auth/AuthContext";
 import { LoginPage } from "@/components/auth/LoginPage";
+import { OfficeMusicPlayer } from "@/components/music/OfficeMusicPlayer";
 import { hasModulePermission } from "@/lib/permissions";
 
 export const Route = createFileRoute("/")({
@@ -483,6 +484,7 @@ export function Index() {
                 </main>
                 <QuickActionModals activeAction={activeAction} onClose={() => setActiveAction(null)} />
                 <FinanceOtpDialog />
+                <OfficeMusicPlayer />
               </div>
             </SalesProvider>
           </EmployeeProvider>

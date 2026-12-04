@@ -224,6 +224,8 @@ export function UrgentMeetingSummonModal() {
             } else if (data.type === "notification" || data.type === "leave" || data.type === "penalty") {
               // Real-time notification update event
               window.dispatchEvent(new CustomEvent("hrms:notification_update", { detail: data }));
+            } else if (data.type === "music_state_updated" || data.action === "music_state_updated") {
+              window.dispatchEvent(new CustomEvent("hrms:music_state", { detail: data.state }));
             }
           } catch {
             // quiet ignore non-json

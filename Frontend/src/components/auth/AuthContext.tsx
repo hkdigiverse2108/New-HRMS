@@ -358,6 +358,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     if (typeof window !== "undefined") {
       try {
+        if (getAuthToken()) {
+          api.post("/music/clear", { force: false }, { showLoader: false, showErrorToast: false }).catch(() => {});
+        }
         localStorage.clear();
         sessionStorage.clear();
       } catch (e) {

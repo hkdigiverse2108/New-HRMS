@@ -27,6 +27,7 @@ from app.controllers.push_notifications import router as push_notifications_rout
 from app.controllers.daily_progress import router as daily_progress_router
 from app.controllers.chat import router as chat_router
 from app.controllers.dashboard import router as dashboard_router
+from app.controllers.music import router as music_router
 from app.controllers.schedule import router as schedule_router
 from app.controllers.booking import booking_router, public_booking_router
 from app.controllers.preset import router as preset_router
@@ -156,7 +157,7 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 IMAGES_DIR = UPLOADS_DIR # Unified single storage folder
 
 # Ensure standard subfolders exist
-for _sub in ("projects", "clients", "employee", "chat_documents", "invoices", "quotations", "settings", "documents", "common"):
+for _sub in ("projects", "clients", "employee", "signatures", "chat_documents", "invoices", "quotations", "settings", "documents", "common"):
     (UPLOADS_DIR / _sub).mkdir(parents=True, exist_ok=True)
 
 # Register API routes FIRST so FastAPI matches endpoint routes before static file mounts
@@ -220,6 +221,7 @@ app.include_router(social_webhook_router)
 app.include_router(social_router)
 app.include_router(election_router)
 app.include_router(eom_router)
+app.include_router(music_router)
 
 from starlette.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException

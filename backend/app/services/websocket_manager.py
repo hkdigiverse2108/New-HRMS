@@ -139,6 +139,30 @@ class ConnectionManager:
         for member_id in members:
             await self.send_personal_message(msg_str, str(member_id))
 
+    async def broadcast_all(self, message: Dict[str, Any]):
+        """Broadcasts a JSON payload to every connected WebSocket once, cleaning dead sockets."""
+        msg_str = json.dumps(message, default=str)
+        seen_sockets = set()
+        for uid, connections in list(self.active_connections.items()):
+            dead_conns = []
+            for conn in list(connections):
+                sock_id = id(conn)
+                if sock_id in seen_sockets:
+                    continue
+                seen_sockets.add(sock_id)
+                if not _is_ws_connected(conn):
+                    dead_conns.append(conn)
+                    continue
+                try:
+                    await conn.send_text(msg_str)
+                except Exception:
+                    dead_conns.append(conn)
+            for dc in dead_conns:
+                if dc in self.active_connections.get(uid, []):
+                    self.active_connections[uid].remove(dc)
+            if uid in self.active_connections and len(self.active_connections[uid]) == 0:
+                del self.active_connections[uid]
+
 manager = ConnectionManager()
 
 
