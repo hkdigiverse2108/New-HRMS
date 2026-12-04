@@ -314,8 +314,12 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
           : `<span style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 2px 8px; border-radius: 9999px; font-weight: 800; font-size: 10px; text-transform: uppercase;">SEO Organic</span>`;
 
         const trafficText = r.category === "SEO"
-          ? `${(r.clicks || r.impressions || 0).toLocaleString()} sessions`
-          : `${(r.impressions || 0).toLocaleString()} impr`;
+          ? `${(r.reach || r.impressions || 0).toLocaleString()} reach`
+          : `${r.reach > 0 ? `${r.reach.toLocaleString()} / ` : ""}${(r.impressions || 0).toLocaleString()} impr`;
+
+        const webPurchaseText = (r.websitePurchase || 0) > 0
+          ? `<span style="color: #4f46e5; font-weight: 700;">${r.websitePurchase.toLocaleString()}</span>`
+          : "—";
 
         const returnText = r.revenue > 0
           ? `<span style="color: #059669; font-weight: bold;">${formatVal(r.revenue)}</span>`
@@ -330,7 +334,8 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
             </td>
             <td style="padding: 12px 16px; text-align: right; font-weight: 800; font-family: monospace;">${formatVal(r.spend || 0)}</td>
             <td style="padding: 12px 16px; text-align: right; color: #64748b; font-family: monospace;">${trafficText}</td>
-            <td style="padding: 12px 16px; text-align: right; font-weight: 800; font-family: monospace;">${(r.results || 0).toLocaleString()} ${r.resultLabel || "leads"}</td>
+            <td style="padding: 12px 16px; text-align: right; font-weight: 800; font-family: monospace;">${(r.leads || r.results || 0).toLocaleString()} ${r.resultLabel || "leads"}</td>
+            <td style="padding: 12px 16px; text-align: right; font-family: monospace;">${webPurchaseText}</td>
             <td style="padding: 12px 16px; text-align: right; color: #64748b; font-family: monospace;">${r.cpl > 0 ? formatVal(r.cpl) : "—"}</td>
             <td style="padding: 12px 16px; text-align: right;">${returnText}</td>
             <td style="padding: 12px 16px; text-align: center;">
@@ -497,8 +502,9 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
                     <th class="py-3 px-4">Channel Engine</th>
                     <th class="py-3 px-4">Contracted Activity / Sub-Type</th>
                     <th class="py-3 px-4 text-right">Ad Spend</th>
-                    <th class="py-3 px-4 text-right">Traffic / Impressions</th>
-                    <th class="py-3 px-4 text-right">Volume (Leads/Sales)</th>
+                    <th class="py-3 px-4 text-right">Reach / Impressions</th>
+                    <th class="py-3 px-4 text-right">Leads</th>
+                    <th class="py-3 px-4 text-right">Web Purchase</th>
                     <th class="py-3 px-4 text-right">Unit Efficiency</th>
                     <th class="py-3 px-4 text-right">Revenue / Rank</th>
                     <th class="py-3 px-4 text-center">ROI Rating</th>
@@ -1136,8 +1142,9 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
                       <th className="py-3 px-4">Channel Engine</th>
                       <th className="py-3 px-4">Contracted Activity / Sub-Type</th>
                       <th className="py-3 px-4 text-right">Ad Spend</th>
-                      <th className="py-3 px-4 text-right">Traffic / Impressions</th>
-                      <th className="py-3 px-4 text-right">Volume (Leads/Sales)</th>
+                      <th className="py-3 px-4 text-right">Reach / Impressions</th>
+                      <th className="py-3 px-4 text-right">Leads</th>
+                      <th className="py-3 px-4 text-right">Web Purchase</th>
                       <th className="py-3 px-4 text-right">Unit Efficiency</th>
                       <th className="py-3 px-4 text-right">Revenue / Rank</th>
                       <th className="py-3 px-4 text-center">ROI Rating</th>
@@ -1146,7 +1153,7 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
                   <tbody className="divide-y divide-border/40 font-medium text-foreground">
                     {activeRecords.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-muted-foreground font-bold">
+                        <td colSpan={9} className="py-8 text-center text-muted-foreground font-bold">
                           No performance data records matching selected channel scope and date filter.
                         </td>
                       </tr>
@@ -1171,10 +1178,13 @@ export const ExecutivePerformanceReportModal: React.FC<ExecutivePerformanceRepor
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-black">{formatMoney(rec.spend)}</td>
                           <td className="py-3 px-4 text-right font-mono text-muted-foreground">
-                            {rec.category === "SEO" ? `${(rec.clicks || rec.impressions || 0).toLocaleString()} sessions` : `${(rec.impressions || 0).toLocaleString()} impr`}
+                            {rec.reach > 0 ? `${rec.reach.toLocaleString()} / ` : ""}{(rec.impressions || 0).toLocaleString()} impr
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-bold">
-                            {(rec.results || 0).toLocaleString()} {rec.resultLabel || "leads"}
+                            {(rec.leads || rec.results || 0).toLocaleString()} {rec.resultLabel || "leads"}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-indigo-600">
+                            {(rec.websitePurchase || 0) > 0 ? rec.websitePurchase.toLocaleString() : "—"}
                           </td>
                           <td className="py-3 px-4 text-right font-mono text-muted-foreground">
                             {rec.cpl > 0 ? formatMoney(rec.cpl) : "—"}

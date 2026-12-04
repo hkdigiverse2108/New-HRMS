@@ -73,8 +73,11 @@ export interface MarketingRecord {
   subType: string;
   name: string;
   spend: number;
+  reach: number;
   impressions: number;
   clicks: number;
+  leads: number;
+  websitePurchase: number;
   results: number;
   resultLabel?: string | undefined;
   cpl: number;
@@ -89,10 +92,7 @@ export const CAMPAIGN_SUB_TYPES: Record<string, { id: string; label: string }[]>
   META: [
     { id: "META_WA", label: "WhatsApp Direct Inbound Leads (Click-to-WA)" },
     { id: "META_D2C_SALES", label: "Advantage+ Shopping Purchases (E-commerce / D2C)" },
-    { id: "META_LEAD_FORM", label: "Instant Lead Forms (High-Ticket / Service Lead Gen)" },
     { id: "META_WEBINAR", label: "Webinar & Virtual Masterclass Registrations" },
-    { id: "META_INSTA_GROWTH", label: "Instagram Profile Visits & Engagement Scaling" },
-    { id: "META_AWARENESS", label: "Brand Awareness & Video Views (Top-of-Funnel)" },
   ],
   GOOGLE: [
     { id: "GOOGLE_SEARCH_LEADS", label: "High-Intent Keyword Search Ads (B2B / Service Leads)" },
@@ -178,20 +178,22 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
   const [editingRecord, setEditingRecord] = useState<MarketingRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Form State
+  // Form State (empty strings so inputs never show default 0)
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
     category: "META" as "META" | "GOOGLE" | "SEO",
     subType: "META_WA",
     name: "",
-    spend: 0,
-    impressions: 0,
-    clicks: 0,
-    results: 0,
+    reach: "",
+    impressions: "",
+    cpl: "",
+    spend: "",
+    leads: "",
+    websitePurchase: "",
     resultLabel: "Leads (WA)",
-    revenue: 0,
-    seoKeywordsTop3: 0,
-    seoKeywordsTop10: 0,
+    revenue: "",
+    seoKeywordsTop3: "",
+    seoKeywordsTop10: "",
     notes: "",
   });
 
@@ -205,25 +207,31 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
       ]);
 
       if (statsRes.status === "fulfilled" && Array.isArray(statsRes.value)) {
-        const mapped: MarketingRecord[] = statsRes.value.map((s: any) => ({
-          id: s.id || s._id,
-          date: s.date ? (String(s.date).split("T")[0] || "") : "",
-          client: clientName,
-          category: s.category || "META",
-          subType: s.sub_type || s.subType || (s.category === "SEO" ? "SEO_ORGANIC_GROWTH" : s.category === "GOOGLE" ? "GOOGLE_SEARCH_LEADS" : "META_WA"),
-          name: s.campaign_name || s.name || "Campaign",
-          spend: Number(s.spend) || 0,
-          impressions: Number(s.impressions) || 0,
-          clicks: Number(s.clicks) || 0,
-          results: Number(s.results ?? s.leads) || 0,
-          resultLabel: s.result_label || (s.category === "SEO" ? "Organic Leads" : "Leads"),
-          cpl: Number(s.cpl ?? s.cost_metric) || 0,
-          revenue: Number(s.revenue) || 0,
-          roas: Number(s.roas) || 0,
-          seoKeywordsTop3: Number(s.seo_keywords_top3) || 0,
-          seoKeywordsTop10: Number(s.seo_keywords_top10) || 0,
-          notes: s.notes || "",
-        }));
+        const mapped: MarketingRecord[] = statsRes.value.map((s: any) => {
+          const leadsVal = Number(s.leads ?? s.results) || 0;
+          return {
+            id: s.id || s._id,
+            date: s.date ? (String(s.date).split("T")[0] || "") : "",
+            client: clientName,
+            category: s.category || "META",
+            subType: s.sub_type || s.subType || (s.category === "SEO" ? "SEO_ORGANIC_GROWTH" : s.category === "GOOGLE" ? "GOOGLE_SEARCH_LEADS" : "META_WA"),
+            name: s.campaign_name || s.name || "Campaign",
+            spend: Number(s.spend) || 0,
+            reach: Number(s.reach) || 0,
+            impressions: Number(s.impressions) || 0,
+            clicks: Number(s.clicks) || 0,
+            leads: leadsVal,
+            websitePurchase: Number(s.website_purchase ?? s.websitePurchase) || 0,
+            results: leadsVal,
+            resultLabel: s.result_label || (s.category === "SEO" ? "Organic Leads" : "Leads"),
+            cpl: Number(s.cpl ?? s.cost_metric) || 0,
+            revenue: Number(s.revenue) || 0,
+            roas: Number(s.roas) || 0,
+            seoKeywordsTop3: Number(s.seo_keywords_top3) || 0,
+            seoKeywordsTop10: Number(s.seo_keywords_top10) || 0,
+            notes: s.notes || "",
+          };
+        });
         setRecords(mapped);
       }
 
@@ -271,6 +279,7 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
 
   // Open Entry Modal (New or Edit)
   const openEntryModal = (rec?: MarketingRecord) => {
+    const numToInput = (v: number | undefined) => (v !== undefined && v !== null && v > 0 ? String(v) : "");
     if (rec) {
       setEditingRecord(rec);
       setFormData({
@@ -278,14 +287,16 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
         category: rec.category,
         subType: rec.subType,
         name: rec.name,
-        spend: rec.spend,
-        impressions: rec.impressions,
-        clicks: rec.clicks,
-        results: rec.results,
+        reach: numToInput(rec.reach),
+        impressions: numToInput(rec.impressions),
+        cpl: numToInput(rec.cpl),
+        spend: numToInput(rec.spend),
+        leads: numToInput(rec.leads || rec.results),
+        websitePurchase: numToInput(rec.websitePurchase),
         resultLabel: rec.resultLabel || "Leads",
-        revenue: rec.revenue,
-        seoKeywordsTop3: rec.seoKeywordsTop3,
-        seoKeywordsTop10: rec.seoKeywordsTop10,
+        revenue: numToInput(rec.revenue),
+        seoKeywordsTop3: numToInput(rec.seoKeywordsTop3),
+        seoKeywordsTop10: numToInput(rec.seoKeywordsTop10),
         notes: rec.notes || "",
       });
     } else {
@@ -295,14 +306,16 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
         category: "META",
         subType: "META_WA",
         name: "",
-        spend: 0,
-        impressions: 0,
-        clicks: 0,
-        results: 0,
+        reach: "",
+        impressions: "",
+        cpl: "",
+        spend: "",
+        leads: "",
+        websitePurchase: "",
         resultLabel: "Leads (WA)",
-        revenue: 0,
-        seoKeywordsTop3: 0,
-        seoKeywordsTop10: 0,
+        revenue: "",
+        seoKeywordsTop3: "",
+        seoKeywordsTop10: "",
         notes: "",
       });
     }
@@ -319,27 +332,41 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
 
     try {
       setIsSubmitting(true);
-      const computedCpl = formData.results > 0 ? Math.round((formData.spend / formData.results) * 100) / 100 : 0;
-      const computedRoas = formData.spend > 0 ? Math.round((formData.revenue / formData.spend) * 100) / 100 : 0;
+      const spendVal = Number(formData.spend) || 0;
+      const reachVal = Number(formData.reach) || 0;
+      const imprVal = Number(formData.impressions) || 0;
+      const leadsVal = Number(formData.leads) || 0;
+      const purchaseVal = Number(formData.websitePurchase) || 0;
+      const revenueVal = Number(formData.revenue) || 0;
+      const manualCpl = formData.cpl.trim() !== "" ? Number(formData.cpl) : NaN;
+      const computedCpl = !isNaN(manualCpl)
+        ? manualCpl
+        : leadsVal > 0
+        ? Math.round((spendVal / leadsVal) * 100) / 100
+        : 0;
+      const computedRoas = spendVal > 0 ? Math.round((revenueVal / spendVal) * 100) / 100 : 0;
 
-      const payload = {
+      const isEcommerce = formData.subType === "META_D2C_SALES" || formData.subType === "GOOGLE_PMAX_D2C";
+
+      const payload: Record<string, any> = {
         date: formData.date,
         campaign_name: formData.name.trim(),
         category: formData.category,
         sub_type: formData.subType,
-        reach: formData.impressions,
-        impressions: formData.impressions,
-        clicks: formData.clicks,
-        leads: formData.results,
-        results: formData.results,
-        result_label: formData.resultLabel,
-        revenue: formData.revenue,
-        spend: formData.spend,
+        reach: reachVal,
+        impressions: imprVal,
+        clicks: 0,
+        leads: leadsVal,
+        ...(isEcommerce ? { website_purchase: purchaseVal } : {}),
+        results: leadsVal,
+        result_label: formData.resultLabel.trim() || "Leads",
+        revenue: revenueVal,
+        spend: spendVal,
         cost_metric: computedCpl,
         cpl: computedCpl,
         roas: computedRoas,
-        seo_keywords_top3: formData.seoKeywordsTop3,
-        seo_keywords_top10: formData.seoKeywordsTop10,
+        seo_keywords_top3: Number(formData.seoKeywordsTop3) || 0,
+        seo_keywords_top10: Number(formData.seoKeywordsTop10) || 0,
         notes: formData.notes.trim(),
         currency: currency,
       };
@@ -459,14 +486,16 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
     const blendedRoas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(2) : "0.00";
 
     const totalImpressions = filteredRecords.reduce((s, r) => s + (r.impressions || 0), 0);
+    const totalReach = filteredRecords.reduce((s, r) => s + (r.reach || 0), 0);
+    const totalWebsitePurchase = filteredRecords.reduce((s, r) => s + (r.websitePurchase || 0), 0);
     const totalClicks = filteredRecords.reduce((s, r) => s + (r.clicks || 0), 0);
 
     const seoSessions = filteredRecords
       .filter(r => r.category === "SEO")
-      .reduce((s, r) => s + (r.clicks || 0), 0);
+      .reduce((s, r) => s + (r.reach || r.impressions || 0), 0);
     const seoLeads = filteredRecords
       .filter(r => r.category === "SEO")
-      .reduce((s, r) => s + (r.results || 0), 0);
+      .reduce((s, r) => s + (r.leads || r.results || 0), 0);
 
     const top10Keywords = filteredRecords
       .filter(r => r.category === "SEO")
@@ -482,6 +511,8 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
       totalRevenue,
       blendedRoas,
       totalImpressions,
+      totalReach,
+      totalWebsitePurchase,
       totalClicks,
       seoSessions,
       seoLeads,
@@ -528,7 +559,7 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
       toast.error("No records available to export");
       return;
     }
-    const headers = ["Date", "Client", "Category", "Sub-Type", "Campaign Name", "Ad Spend (INR)", "Impressions", "Clicks/Traffic", "Results (Leads/Sales)", "Unit CPL", "Revenue", "ROAS", "Top 3 Podium", "Top 10 Keywords", "Notes"];
+    const headers = ["Date", "Client", "Category", "Sub-Type", "Campaign Name", "AD Spend (INR)", "Reach", "Impressions", "Leads", "Website Purchase", "CPL", "Revenue", "ROAS", "Top 3 Podium", "Top 10 Keywords", "Notes"];
     const rows = filteredRecords.map(r => [
       r.date,
       `"${r.client}"`,
@@ -536,9 +567,10 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
       `"${r.subType}"`,
       `"${r.name.replace(/"/g, '""')}"`,
       r.spend,
+      r.reach,
       r.impressions,
-      r.clicks,
-      r.results,
+      r.leads || r.results,
+      r.websitePurchase,
       r.cpl,
       r.revenue,
       r.roas,
@@ -724,15 +756,15 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
           </p>
         </div>
 
-        {/* KPI 4: Impressions & Clicks */}
+        {/* KPI 4: Reach & Impressions */}
         <div className="bg-card p-4 rounded-2xl border border-border/60 shadow-sm hover:shadow transition-all group">
           <div className="flex items-center justify-between text-muted-foreground text-xs font-semibold mb-1">
-            <span>Ad Impressions</span>
+            <span>Reach &amp; Impressions</span>
             <Eye className="w-4 h-4 text-sky-500" />
           </div>
-          <div className="text-xl font-black text-foreground">{kpis.totalImpressions.toLocaleString()}</div>
+          <div className="text-xl font-black text-foreground">{kpis.totalReach.toLocaleString()}</div>
           <p className="text-[10px] text-muted-foreground font-semibold mt-1">
-            Clicks: <span className="font-bold text-foreground">{kpis.totalClicks.toLocaleString()}</span>
+            Impr: <span className="font-bold text-foreground">{kpis.totalImpressions.toLocaleString()}</span>
           </p>
         </div>
 
@@ -1000,10 +1032,11 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">Channel & Type</th>
                 <th className="py-3 px-4">Campaign Name / Scope</th>
-                <th className="py-3 px-4 text-right">Ad Spend</th>
-                <th className="py-3 px-4 text-right">Traffic / Impr</th>
-                <th className="py-3 px-4 text-right">Results</th>
-                <th className="py-3 px-4 text-right">Unit CPL</th>
+                <th className="py-3 px-4 text-right">AD Spend</th>
+                <th className="py-3 px-4 text-right">Reach / Impr</th>
+                <th className="py-3 px-4 text-right">Leads</th>
+                <th className="py-3 px-4 text-right">Web Purchase</th>
+                <th className="py-3 px-4 text-right">CPL</th>
                 <th className="py-3 px-4 text-right">Revenue</th>
                 <th className="py-3 px-4 text-center">Actions</th>
               </tr>
@@ -1011,7 +1044,7 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
             <tbody className="divide-y divide-border/40 text-foreground font-medium">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={10} className="py-12 text-center text-muted-foreground">
                     <p className="font-bold text-xs">No campaign records found.</p>
                     <p className="text-[11px] mt-0.5">Click "Add Record" above to log campaign performance data.</p>
                   </td>
@@ -1044,14 +1077,13 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                       {formatMoney(rec.spend)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-muted-foreground whitespace-nowrap">
-                      {rec.category === "SEO" ? `${rec.clicks.toLocaleString()} sessions` : `${rec.impressions.toLocaleString()} impr`}
+                      {rec.reach > 0 ? `${rec.reach.toLocaleString()} / ` : ""}{rec.impressions.toLocaleString()}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-black text-foreground whitespace-nowrap">
-                      {rec.category === "SEO" ? (
-                        <span className="text-emerald-600">{rec.results} leads</span>
-                      ) : (
-                        <span>{rec.results} {rec.resultLabel || "leads"}</span>
-                      )}
+                      {(rec.leads || rec.results).toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-indigo-600 whitespace-nowrap">
+                      {rec.websitePurchase > 0 ? rec.websitePurchase.toLocaleString() : "—"}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-muted-foreground whitespace-nowrap">
                       {rec.cpl > 0 ? formatMoney(rec.cpl) : "—"}
@@ -1263,24 +1295,26 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
 
               {formData.category === "SEO" ? (
                 /* SEO Dynamic Inputs */
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Organic Impressions</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Reach</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.impressions}
-                      onChange={e => setFormData({ ...formData, impressions: Number(e.target.value) || 0 })}
+                      placeholder="Enter Reach"
+                      value={formData.reach}
+                      onChange={e => setFormData({ ...formData, reach: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Organic Sessions/Clicks</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Impression</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.clicks}
-                      onChange={e => setFormData({ ...formData, clicks: Number(e.target.value) || 0 })}
+                      placeholder="Enter Impression"
+                      value={formData.impressions}
+                      onChange={e => setFormData({ ...formData, impressions: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
                     />
                   </div>
@@ -1289,8 +1323,9 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                     <input
                       type="number"
                       min="0"
+                      placeholder="Enter Top 10"
                       value={formData.seoKeywordsTop10}
-                      onChange={e => setFormData({ ...formData, seoKeywordsTop10: Number(e.target.value) || 0 })}
+                      onChange={e => setFormData({ ...formData, seoKeywordsTop10: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
                     />
                   </div>
@@ -1299,18 +1334,20 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                     <input
                       type="number"
                       min="0"
+                      placeholder="Enter Top 3"
                       value={formData.seoKeywordsTop3}
-                      onChange={e => setFormData({ ...formData, seoKeywordsTop3: Number(e.target.value) || 0 })}
+                      onChange={e => setFormData({ ...formData, seoKeywordsTop3: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold text-amber-600"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Organic Leads / Inquiries</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Leads</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.results}
-                      onChange={e => setFormData({ ...formData, results: Number(e.target.value) || 0 })}
+                      placeholder="Enter Leads"
+                      value={formData.leads}
+                      onChange={e => setFormData({ ...formData, leads: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold text-emerald-600"
                     />
                   </div>
@@ -1319,8 +1356,9 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                     <input
                       type="number"
                       min="0"
+                      placeholder="Enter Revenue"
                       value={formData.revenue}
-                      onChange={e => setFormData({ ...formData, revenue: Number(e.target.value) || 0 })}
+                      onChange={e => setFormData({ ...formData, revenue: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold text-emerald-600"
                     />
                   </div>
@@ -1329,49 +1367,77 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                 /* META & GOOGLE Paid Ads Inputs */
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Ad Spend ({currency}) *</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Reach</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.spend}
-                      onChange={e => setFormData({ ...formData, spend: Number(e.target.value) || 0 })}
+                      placeholder="Enter Reach"
+                      value={formData.reach}
+                      onChange={e => setFormData({ ...formData, reach: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
-                      required
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Impressions</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Impression</label>
                     <input
                       type="number"
                       min="0"
+                      placeholder="Enter Impression"
                       value={formData.impressions}
-                      onChange={e => setFormData({ ...formData, impressions: Number(e.target.value) || 0 })}
+                      onChange={e => setFormData({ ...formData, impressions: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Clicks</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">CPL ({currency})</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.clicks}
-                      onChange={e => setFormData({ ...formData, clicks: Number(e.target.value) || 0 })}
+                      step="0.01"
+                      placeholder="Enter CPL"
+                      value={formData.cpl}
+                      onChange={e => setFormData({ ...formData, cpl: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Primary Results (Volume) *</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">AD Spend ({currency})</label>
                     <input
                       type="number"
                       min="0"
-                      value={formData.results}
-                      onChange={e => setFormData({ ...formData, results: Number(e.target.value) || 0 })}
+                      step="0.01"
+                      placeholder="Enter AD Spend"
+                      value={formData.spend}
+                      onChange={e => setFormData({ ...formData, spend: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
-                      required
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Result Metric Label</label>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Leads</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Enter Leads"
+                      value={formData.leads}
+                      onChange={e => setFormData({ ...formData, leads: e.target.value })}
+                      className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold"
+                    />
+                  </div>
+                  {(formData.subType === "META_D2C_SALES" || formData.subType === "GOOGLE_PMAX_D2C") && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Website Purchase</label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Enter Website Purchase"
+                        value={formData.websitePurchase}
+                        onChange={e => setFormData({ ...formData, websitePurchase: e.target.value })}
+                        className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold text-indigo-600"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-1">Order</label>
                     <input
                       type="text"
                       value={formData.resultLabel}
@@ -1385,8 +1451,10 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
+                      placeholder="Enter Revenue"
                       value={formData.revenue}
-                      onChange={e => setFormData({ ...formData, revenue: Number(e.target.value) || 0 })}
+                      onChange={e => setFormData({ ...formData, revenue: e.target.value })}
                       className="w-full px-3 h-9 rounded-xl border border-border/60 bg-background text-foreground text-xs font-mono font-bold text-emerald-600"
                     />
                   </div>
@@ -1493,11 +1561,12 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                   <th className="py-3 px-4">Category</th>
                   <th className="py-3 px-4">Sub-Type</th>
                   <th className="py-3 px-4">Campaign Name / Scope</th>
-                  <th className="py-3 px-4 text-right">Ad Spend</th>
+                  <th className="py-3 px-4 text-right">AD Spend</th>
+                  <th className="py-3 px-4 text-right">Reach</th>
                   <th className="py-3 px-4 text-right">Impressions</th>
-                  <th className="py-3 px-4 text-right">Clicks/Traffic</th>
-                  <th className="py-3 px-4 text-right">Results</th>
-                  <th className="py-3 px-4 text-right">Unit CPL</th>
+                  <th className="py-3 px-4 text-right">Leads</th>
+                  <th className="py-3 px-4 text-right">Web Purchase</th>
+                  <th className="py-3 px-4 text-right">CPL</th>
                   <th className="py-3 px-4 text-right">Revenue</th>
                   <th className="py-3 px-4 text-right">ROAS</th>
                 </tr>
@@ -1514,9 +1583,10 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                     <td className="py-3 px-4 text-[11px] font-semibold text-muted-foreground whitespace-nowrap">{rec.subType}</td>
                     <td className="py-3 px-4 font-bold text-foreground max-w-[280px] truncate" title={rec.name}>{rec.name}</td>
                     <td className="py-3 px-4 text-right font-mono font-black">{formatMoney(rec.spend)}</td>
+                    <td className="py-3 px-4 text-right font-mono text-muted-foreground">{rec.reach.toLocaleString()}</td>
                     <td className="py-3 px-4 text-right font-mono text-muted-foreground">{rec.impressions.toLocaleString()}</td>
-                    <td className="py-3 px-4 text-right font-mono text-muted-foreground">{rec.clicks.toLocaleString()}</td>
-                    <td className="py-3 px-4 text-right font-mono font-bold">{rec.results} {rec.resultLabel || ""}</td>
+                    <td className="py-3 px-4 text-right font-mono font-bold">{(rec.leads || rec.results).toLocaleString()}</td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-indigo-600">{rec.websitePurchase > 0 ? rec.websitePurchase.toLocaleString() : "—"}</td>
                     <td className="py-3 px-4 text-right font-mono text-muted-foreground">{rec.cpl > 0 ? formatMoney(rec.cpl) : "—"}</td>
                     <td className="py-3 px-4 text-right font-mono font-bold text-emerald-600">{rec.revenue > 0 ? formatMoney(rec.revenue) : "—"}</td>
                     <td className="py-3 px-4 text-right font-mono font-black text-emerald-600">{rec.roas > 0 ? `${rec.roas}x` : "—"}</td>
@@ -1524,7 +1594,7 @@ export const DigitalMarketingOperations: React.FC<DigitalMarketingOperationsProp
                 ))}
                 {filteredRecords.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="py-16 text-center text-sm font-semibold text-muted-foreground">
+                    <td colSpan={12} className="py-16 text-center text-sm font-semibold text-muted-foreground">
                       No campaign records found for this filter.
                     </td>
                   </tr>

@@ -192,6 +192,7 @@ class DailyMarketingStatCreate(BaseModel):
     impressions: int = 0
     clicks: int = 0
     leads: int = 0
+    website_purchase: Optional[int] = None
     results: int = 0
     result_label: Optional[str] = None
     followers: int = 0
@@ -214,6 +215,7 @@ class DailyMarketingStatUpdate(BaseModel):
     impressions: Optional[int] = None
     clicks: Optional[int] = None
     leads: Optional[int] = None
+    website_purchase: Optional[int] = None
     results: Optional[int] = None
     result_label: Optional[str] = None
     followers: Optional[int] = None
@@ -235,6 +237,7 @@ class BulkItem(BaseModel):
     impressions: int = 0
     clicks: int = 0
     leads: int = 0
+    website_purchase: Optional[int] = None
     results: int = 0
     result_label: Optional[str] = None
     followers: int = 0
@@ -262,6 +265,7 @@ class DailyMarketingStat(BaseModel):
     impressions: int = 0
     clicks: int = 0
     leads: int = 0
+    website_purchase: Optional[int] = None
     results: int = 0
     result_label: Optional[str] = None
     followers: int = 0
