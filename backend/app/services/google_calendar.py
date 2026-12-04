@@ -17,13 +17,20 @@ class GoogleCalendarService:
     def get_redirect_uri(cls, request_base_url: Optional[str] = None) -> str:
         configured_uri = (settings.GOOGLE_REDIRECT_URI or "").strip()
         if request_base_url:
-            base = request_base_url.rstrip('/')
-            if "localhost" not in base and "127.0.0.1" not in base:
+            base = request_base_url.rstrip("/")
+            is_local = "localhost" in base or "127.0.0.1" in base
+            if not is_local:
+                if configured_uri and "localhost" not in configured_uri and "127.0.0.1" not in configured_uri:
+                    return configured_uri
+                # Behind reverse proxies (Nginx/Cloudflare), Uvicorn sees http:// unless --proxy-headers is set
+                if base.startswith("http://"):
+                    base = "https://" + base[7:]
                 return f"{base}/schedule/google/callback"
+            if configured_uri and ("localhost" in configured_uri or "127.0.0.1" in configured_uri):
+                return configured_uri
+            return f"{base}/schedule/google/callback"
         if configured_uri:
             return configured_uri
-        if request_base_url:
-            return f"{request_base_url.rstrip('/')}/schedule/google/callback"
         return f"http://localhost:{settings.PORT}/schedule/google/callback"
 
     @classmethod
