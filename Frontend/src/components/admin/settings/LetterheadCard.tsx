@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { FileText, Upload, Trash2, Loader2, Image as ImageIcon, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { FileText, Upload, Trash2, Loader2, Image as ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -7,9 +7,17 @@ import { getApiUrl } from "@/lib/config";
 
 export function LetterheadCard({ className }: { className?: string }) {
   const [letterheadUrl, setLetterheadUrl] = useState<string | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [cacheBust, setCacheBust] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const openFilePicker = () => {
+    if (isUploading) return;
+    fileInputRef.current?.click();
+  };
 
   // Fetch current letterhead URL on mount
   useEffect(() => {
@@ -22,6 +30,7 @@ export function LetterheadCard({ className }: { className?: string }) {
         });
         if (res?.letterhead_url) {
           setLetterheadUrl(res.letterhead_url);
+          setCacheBust(Date.now());
         }
       } catch (err) {
         console.warn("Failed to fetch letterhead from /settings", err);
@@ -34,11 +43,14 @@ export function LetterheadCard({ className }: { className?: string }) {
 
   const getFullImageUrl = (url: string | null) => {
     if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
-      return url;
+    let full = url;
+    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("data:") && !url.startsWith("blob:")) {
+      const base = getApiUrl().replace(/\/+$/, "");
+      full = `${base}${url.startsWith("/") ? "" : "/"}${url}`;
     }
-    const base = getApiUrl().replace(/\/+$/, "");
-    return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+    if (full.startsWith("data:") || full.startsWith("blob:")) return full;
+    const sep = full.includes("?") ? "&" : "?";
+    return `${full}${sep}v=${cacheBust}`;
   };
 
   // Upload letterhead using POST /settings/letterhead (key: 'file')
@@ -48,8 +60,12 @@ export function LetterheadCard({ className }: { className?: string }) {
 
     if (!file.type.startsWith("image/")) {
       toast.error("Please select a valid image file (PNG / JPG / WEBP)");
+      e.target.value = "";
       return;
     }
+
+    const tempBlobUrl = URL.createObjectURL(file);
+    setLocalPreviewUrl(tempBlobUrl);
 
     try {
       setIsUploading(true);
@@ -57,16 +73,26 @@ export function LetterheadCard({ className }: { className?: string }) {
       fd.append("file", file);
 
       const res = await api.post<any>("/settings/letterhead", fd);
-      if (res?.letterhead_url) {
-        setLetterheadUrl(res.letterhead_url);
-        toast.success("Letterhead uploaded successfully!");
+      const updatedUrl = res?.letterhead_url || null;
+      if (updatedUrl) {
+        setLetterheadUrl(updatedUrl);
+        setCacheBust(Date.now());
+        toast.success("Letterhead updated successfully!");
       } else {
+        // Fallback re-fetch from /settings
+        const fresh = await api.get<any>("/settings", { showLoader: false, showErrorToast: false });
+        if (fresh?.letterhead_url) {
+          setLetterheadUrl(fresh.letterhead_url);
+          setCacheBust(Date.now());
+        }
         toast.success("Letterhead updated!");
       }
     } catch (err: any) {
       console.error("Letterhead upload error:", err);
       toast.error(err?.message || "Failed to upload letterhead");
     } finally {
+      setLocalPreviewUrl(null);
+      URL.revokeObjectURL(tempBlobUrl);
       setIsUploading(false);
       e.target.value = "";
     }
@@ -107,29 +133,36 @@ export function LetterheadCard({ className }: { className?: string }) {
           </p>
         </div>
 
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileUpload}
+          className="hidden"
+          disabled={isUploading}
+        />
+
         <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-md hover:bg-primary/90 transition-colors cursor-pointer">
+          <button
+            type="button"
+            onClick={openFilePicker}
+            disabled={isUploading}
+            className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-md hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-60"
+          >
             {isUploading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Upload className="w-4 h-4" />
             )}
-            <span>{isUploading ? "Uploading..." : "Upload Letterhead"}</span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleFileUpload}
-              className="hidden"
-              disabled={isUploading}
-            />
-          </label>
+            <span>{isUploading ? "Uploading..." : letterheadUrl ? "Change Letterhead" : "Upload Letterhead"}</span>
+          </button>
 
           {letterheadUrl && (
             <button
               type="button"
               onClick={handleRemoveLetterhead}
               disabled={isDeleting}
-              className="p-2 border border-destructive/30 hover:bg-destructive/10 text-destructive rounded-xl transition-colors"
+              className="p-2 border border-destructive/30 hover:bg-destructive/10 text-destructive rounded-xl transition-colors cursor-pointer"
               title="Remove Letterhead"
             >
               {isDeleting ? (
@@ -147,14 +180,29 @@ export function LetterheadCard({ className }: { className?: string }) {
           <Loader2 className="w-5 h-5 animate-spin text-primary" />
           <span className="text-sm font-semibold">Loading letterhead...</span>
         </div>
-      ) : letterheadUrl ? (
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-            Active Letterhead Header Preview
+      ) : (localPreviewUrl || letterheadUrl) ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+              Active Letterhead Header Preview
+            </div>
+            <button
+              type="button"
+              onClick={openFilePicker}
+              disabled={isUploading}
+              className="inline-flex items-center gap-1.5 border border-border bg-background hover:bg-muted/50 text-foreground px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <Upload className="w-3.5 h-3.5 text-primary" />
+              <span>Choose New Image</span>
+            </button>
           </div>
-          <div className="w-full border border-border/70 rounded-2xl bg-muted/20 overflow-hidden p-2 flex items-center justify-center shadow-inner">
+          <div
+            onClick={openFilePicker}
+            title="Click to choose a new letterhead image"
+            className="w-full border border-border/70 rounded-2xl bg-muted/20 overflow-hidden p-2 flex items-center justify-center shadow-inner cursor-pointer hover:border-primary/40 transition-colors"
+          >
             <img
-              src={getFullImageUrl(letterheadUrl)}
+              src={localPreviewUrl || getFullImageUrl(letterheadUrl)}
               alt="Company Letterhead"
               className="w-full max-h-48 object-contain rounded-xl bg-white shadow-sm"
             />
@@ -171,17 +219,15 @@ export function LetterheadCard({ className }: { className?: string }) {
               Upload a top header banner image (PNG/JPG) to use on official documents.
             </p>
           </div>
-          <label className="mt-2 inline-flex items-center gap-2 border border-border bg-background hover:bg-muted/50 text-foreground px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer">
+          <button
+            type="button"
+            onClick={openFilePicker}
+            disabled={isUploading}
+            className="mt-2 inline-flex items-center gap-2 border border-border bg-background hover:bg-muted/50 text-foreground px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+          >
             <Upload className="w-3.5 h-3.5 text-primary" />
             <span>Choose Image File</span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleFileUpload}
-              className="hidden"
-              disabled={isUploading}
-            />
-          </label>
+          </button>
         </div>
       )}
     </div>

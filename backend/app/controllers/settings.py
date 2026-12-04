@@ -5,7 +5,9 @@ from app.services.settings import SettingsService
 from app.controllers.auth import get_current_employee
 from app.redis.service import get_cache, set_cache, clear_pattern
 import os
+import re
 import shutil
+import time
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -119,7 +121,8 @@ async def upload_company_letterhead(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Please upload a valid letterhead file using key 'file' or 'letterhead'")
 
     os.makedirs("uploads/settings", exist_ok=True)
-    filename = f"letterhead_{upload_file.filename}"
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", os.path.basename(upload_file.filename))
+    filename = f"letterhead_{int(time.time())}_{safe_name}"
     file_path = os.path.join("uploads", "settings", filename)
 
     with open(file_path, "wb") as buffer:
