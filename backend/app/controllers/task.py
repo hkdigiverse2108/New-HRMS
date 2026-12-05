@@ -306,6 +306,10 @@ async def get_all_tasks(
 
     sub_category: Optional[str] = Query(None, description="Filter by creative stage / sub category (e.g. Script, Shoot)"),
 
+    sort_by: Optional[str] = Query(None, description="Column to sort by (dueDate, title, status, priority, brandName)"),
+
+    sort_order: Optional[str] = Query(None, description="Sort direction: asc or desc"),
+
     current_user: dict = Depends(get_current_employee)
 
 ):
@@ -369,6 +373,10 @@ async def get_all_tasks(
         view=view,
 
         sub_category=sub_category,
+
+        sort_by=sort_by,
+
+        sort_order=sort_order,
 
         user_id=emp_id,
 
@@ -500,7 +508,11 @@ async def get_all_tasks(
 
         department=department,
 
-        view=view
+        view=view,
+
+        sort_by=sort_by,
+
+        sort_order=sort_order
 
     )
 
@@ -876,6 +888,8 @@ async def delete_task(task_id: str, current_user: dict = Depends(get_current_emp
 
     role = current_user.get("work_details", {}).get("system_role", "Employee")
 
+    designation = str(current_user.get("work_details", {}).get("designation", "") or "").strip().lower()
+
     emp_id = str(current_user.get("_id") or current_user.get("id"))
 
     user_dept = str(current_user.get("work_details", {}).get("department", "") or "").strip().lower()
@@ -1188,6 +1202,8 @@ async def approve_task(task_id: str, current_user: dict = Depends(get_current_em
 
     role = current_user.get("work_details", {}).get("system_role", "Employee")
 
+    designation = str(current_user.get("work_details", {}).get("designation", "") or "").strip().lower()
+
     emp_id = str(current_user.get("_id") or current_user.get("id"))
 
     
@@ -1231,6 +1247,8 @@ async def reject_review_task(task_id: str, data: Optional[RejectReviewPayload] =
         
 
     role = current_user.get("work_details", {}).get("system_role", "Employee")
+
+    designation = str(current_user.get("work_details", {}).get("designation", "") or "").strip().lower()
 
     emp_id = str(current_user.get("_id") or current_user.get("id"))
 

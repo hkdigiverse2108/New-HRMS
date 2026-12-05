@@ -30,7 +30,7 @@ import { toast } from "@/lib/toast";
 
 import { format, isToday, isBefore, isAfter, startOfDay, addDays, subDays, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from "date-fns";
 
-import { useSortableData } from "@/hooks/useSortableData";
+import { SortConfig, SortDirection } from "@/hooks/useSortableData";
 
 import { SortableHeader } from "@/components/ui/sortable-header";
 
@@ -492,6 +492,22 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
   const [dateFilterStart, setDateFilterStart] = useState<string>("");
   const [dateFilterEnd, setDateFilterEnd] = useState<string>("");
   const [isDateFilterOpen, setIsDateFilterOpen] = useState(false);
+  const [tableSort, setTableSort] = useState<SortConfig | null>(null);
+
+  const handleTableSort = useCallback((key: string) => {
+    setTableSort((prev) => {
+      let direction: SortDirection = "ascending";
+      let nextKey: string | null = key;
+      if (prev && prev.key === key && prev.direction === "ascending") {
+        direction = "descending";
+      } else if (prev && prev.key === key && prev.direction === "descending") {
+        direction = null;
+        nextKey = null;
+      }
+      return { key: nextKey, direction };
+    });
+    setCurrentPage(1);
+  }, []);
 
   // Open Transfers tab directly when user clicks a Task Transfer Request notification
   useEffect(() => {
@@ -804,6 +820,8 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
     subCategoryFilter,
 
     projectFilter,
+
+    tableSort,
 
   ]);
 
@@ -1234,6 +1252,11 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
       }
 
+      if (tableSort?.key && tableSort?.direction) {
+        params.append("sort_by", tableSort.key);
+        params.append("sort_order", tableSort.direction === "ascending" ? "asc" : "desc");
+      }
+
       if (isMyTasksMode) {
         params.append("view", "me");
       } else if (scopeFilter === "assigned_by_me") {
@@ -1560,6 +1583,8 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
     projectFilter,
 
+    tableSort,
+
   ]);
 
   useEffect(() => {
@@ -1650,11 +1675,9 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
     return list;
   }, [tasks, scopeFilter]);
 
-  const { items: sortedTasks, requestSort, sortConfig } = useSortableData(filteredTasks);
-
   const totalPages = Math.max(1, Math.ceil(totalServerTasks / pageSize));
 
-  const paginatedTasks = sortedTasks;
+  const paginatedTasks = filteredTasks;
 
   // Quick Row management
 
@@ -4270,15 +4293,15 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
                 <tr>
 
-                  <SortableHeader label="Task Details" sortKey="title" currentSort={sortConfig} onSort={requestSort} className="px-6 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider w-[320px] max-w-[380px]" />
+                  <SortableHeader label="Task Details" sortKey="title" currentSort={tableSort} onSort={handleTableSort} className="px-6 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider w-[320px] max-w-[380px]" />
 
-                  <SortableHeader label="Brand" sortKey="brandName" currentSort={sortConfig} onSort={requestSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
+                  <SortableHeader label="Brand" sortKey="brandName" currentSort={tableSort} onSort={handleTableSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
 
-                  <SortableHeader label="Status" sortKey="status" currentSort={sortConfig} onSort={requestSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
+                  <SortableHeader label="Status" sortKey="status" currentSort={tableSort} onSort={handleTableSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
 
-                  <SortableHeader label="Priority" sortKey="priority" currentSort={sortConfig} onSort={requestSort} className="px-4 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
+                  <SortableHeader label="Priority" sortKey="priority" currentSort={tableSort} onSort={handleTableSort} className="px-4 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
 
-                  <SortableHeader label="Due Date" sortKey="dueDate" currentSort={sortConfig} onSort={requestSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
+                  <SortableHeader label="Due Date" sortKey="dueDate" currentSort={tableSort} onSort={handleTableSort} className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider" />
 
                   <th className="px-5 py-3.5 text-xs font-bold text-muted-foreground uppercase tracking-wider">Assigned To</th>
 
@@ -6331,7 +6354,18 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
           }
 
           const rawLines = act.details
-            ? String(act.details).split("\n").map((s: string) => s.trim()).filter(Boolean)
+            ? String(act.details)
+                .split("\n")
+                .map((s: string) => {
+                  let line = s.trim();
+                  if (!line) return "";
+                  line = line.replace(/\b(?:employee\s+)?([0-9a-fA-F]{24})\b/g, (full, id) => {
+                    const matched = employees.find((e) => String(e.id) === String(id));
+                    return matched ? matched.name : full;
+                  });
+                  return line;
+                })
+                .filter(Boolean)
             : [];
 
           events.push({

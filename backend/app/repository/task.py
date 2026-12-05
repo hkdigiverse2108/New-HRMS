@@ -204,6 +204,8 @@ class TaskRepository:
         sub_category: Optional[str] = None,
         department: Optional[str] = None,
         view: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = None,
     ):
         collection = await cls.get_collection()
         
@@ -493,13 +495,28 @@ class TaskRepository:
 
         total = await collection.count_documents(query)
 
-        # Upcoming, Total Tasks, Date Range, and Transfers views sort earliest due_date first;
-        # Today's Work keeps today's tasks at the top above older overdue tasks.
-        tf_norm = timeline_filter.lower().strip() if timeline_filter else ""
-        if tf_norm in ["upcoming", "all", ""] or date_range_cond is not None or view == "transfers":
-            sort_criteria = [("due_date", 1), ("created_at", -1)]
+        # Explicit column sort takes precedence when requested by the UI;
+        # otherwise Upcoming, Total Tasks, Date Range, and Transfers views sort earliest due_date first,
+        # and Today's Work keeps today's tasks at the top above older overdue tasks.
+        sort_field_map = {
+            "dueDate": "due_date",
+            "due_date": "due_date",
+            "title": "title",
+            "status": "status",
+            "priority": "priority",
+            "brandName": "project_id",
+            "project_id": "project_id",
+        }
+        mapped_sort_field = sort_field_map.get(sort_by) if sort_by else None
+        if mapped_sort_field and sort_order in ("asc", "desc"):
+            sort_dir = 1 if sort_order == "asc" else -1
+            sort_criteria = [(mapped_sort_field, sort_dir), ("created_at", -1)]
         else:
-            sort_criteria = [("due_date", -1), ("created_at", -1)]
+            tf_norm = timeline_filter.lower().strip() if timeline_filter else ""
+            if tf_norm in ["upcoming", "all", ""] or date_range_cond is not None or view == "transfers":
+                sort_criteria = [("due_date", 1), ("created_at", -1)]
+            else:
+                sort_criteria = [("due_date", -1), ("created_at", -1)]
 
         if page and limit:
             skip = (page - 1) * limit

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime, date
 from fastapi import HTTPException
@@ -41,8 +42,13 @@ class TaskService:
                     if hist.get("from_employee"): emp_ids.add(str(hist["from_employee"]).strip())
                     if hist.get("to_employee"): emp_ids.add(str(hist["to_employee"]).strip())
             for act in (item.get("activity_history") or []):
-                if isinstance(act, dict) and act.get("performed_by"):
-                    emp_ids.add(str(act["performed_by"]).strip())
+                if isinstance(act, dict):
+                    if act.get("performed_by"):
+                        emp_ids.add(str(act["performed_by"]).strip())
+                    details_str = act.get("details")
+                    if isinstance(details_str, str):
+                        for oid in re.findall(r"\b[0-9a-fA-F]{24}\b", details_str):
+                            emp_ids.add(oid)
             pid = item.get("project_id")
             if pid and str(pid).strip():
                 proj_ids.add(str(pid).strip())
@@ -219,6 +225,14 @@ class TaskService:
             for act in activity_hist:
                 perf = act.get("performed_by")
                 act["performed_by_name"] = (await get_details(perf, is_assigned_by=True)).get("employee_name", "Het Mangukiya")
+                details_str = act.get("details")
+                if isinstance(details_str, str) and details_str:
+                    for oid in set(re.findall(r"\b[0-9a-fA-F]{24}\b", details_str)):
+                        if oid in emp_cache:
+                            emp_name = (await get_details(oid, is_assigned_by=False)).get("employee_name")
+                            if emp_name:
+                                details_str = details_str.replace(f"employee {oid}", emp_name).replace(oid, emp_name)
+                    act["details"] = details_str
                 
         # Populate Project Details and Client Details for tasks with caching
         if project_id:
@@ -580,6 +594,8 @@ class TaskService:
         sub_category: Optional[str] = None,
         department: Optional[str] = None,
         view: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = None,
     ):
         cache_key = make_list_key(
             "tasks",
@@ -606,6 +622,8 @@ class TaskService:
             sub_category=sub_category,
             department=department,
             view=view,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
         cached = await get_cache(cache_key)
         if cached is not None:
@@ -641,6 +659,8 @@ class TaskService:
             sub_category,
             department=department,
             view=view,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
         
         items = result.get("data", [])
@@ -787,12 +807,18 @@ class TaskService:
     async def request_transfer(task_id: str, requested_to: str, requested_by: str, reason: Optional[str] = None):
         existing = await TaskRepository.get_by_id(task_id)
         now = datetime.utcnow()
+        to_name = requested_to
+        if requested_to:
+            to_emp = await EmployeeRepository.get_employee_by_id(str(requested_to))
+            if to_emp:
+                p = to_emp.get("personal_info", {}) or {}
+                to_name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or to_emp.get("name") or requested_to
         activity = list(existing.get("activity_history", [])) if existing else []
         activity.append({
             "action": "transfer_requested",
             "performed_by": requested_by,
             "timestamp": now,
-            "details": f"Transfer requested to employee {requested_to}. Reason: {reason or 'Not specified'}"
+            "details": f"Transfer requested to {to_name}. Reason: {reason or 'Not specified'}"
         })
 
         transfer_req = {
