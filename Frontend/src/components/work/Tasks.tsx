@@ -499,9 +499,11 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
     if (preset === "all") {
       setDateFilterStart("");
       setDateFilterEnd("");
+      setTimeframeFilter("today");
       setIsDateFilterOpen(false);
       return;
     }
+    setTimeframeFilter("all");
     if (preset === "custom") {
       return;
     }
@@ -3447,6 +3449,7 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
                             value={dateFilterStart}
                             onChange={(val) => {
                               setDateFilterPreset("custom");
+                              setTimeframeFilter("all");
                               setDateFilterStart(val);
                             }}
                             placeholder="From date"
@@ -3460,6 +3463,7 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
                             minDate={dateFilterStart}
                             onChange={(val) => {
                               setDateFilterPreset("custom");
+                              setTimeframeFilter("all");
                               setDateFilterEnd(val);
                             }}
                             placeholder="To date"
