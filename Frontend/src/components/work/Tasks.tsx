@@ -493,6 +493,29 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
   const [dateFilterEnd, setDateFilterEnd] = useState<string>("");
   const [isDateFilterOpen, setIsDateFilterOpen] = useState(false);
 
+  // Open Transfers tab directly when user clicks a Task Transfer Request notification
+  useEffect(() => {
+    const openTransfers = () => {
+      setMainViewMode("all_tasks");
+      setScopeFilter("transfers");
+      setTimeframeFilter("all");
+      setDateFilterPreset("all");
+      setDateFilterStart("");
+      setDateFilterEnd("");
+      setCurrentPage(1);
+    };
+    if (typeof window !== "undefined" && sessionStorage.getItem("tasks_open_transfers") === "1") {
+      sessionStorage.removeItem("tasks_open_transfers");
+      openTransfers();
+    }
+    const handler = () => {
+      sessionStorage.removeItem("tasks_open_transfers");
+      openTransfers();
+    };
+    window.addEventListener("tasks_open_transfers", handler);
+    return () => window.removeEventListener("tasks_open_transfers", handler);
+  }, []);
+
   const applyDateFilterPreset = useCallback((preset: DateFilterPreset) => {
     const now = new Date();
     setDateFilterPreset(preset);
@@ -1147,6 +1170,8 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
       if (dateFilterStart || dateFilterEnd) {
         if (dateFilterStart) params.append("start_date", dateFilterStart);
         if (dateFilterEnd) params.append("end_date", dateFilterEnd);
+      } else if (scopeFilter === "transfers") {
+        // Show all pending transfer requests across all dates (not restricted to Today's Work)
       } else if (timeframeFilter && timeframeFilter !== "all") {
 
         params.append("timeline_filter", timeframeFilter);
@@ -1285,6 +1310,10 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
         if (dateFilterStart) statsParams.append("start_date", dateFilterStart);
         if (dateFilterEnd) statsParams.append("end_date", dateFilterEnd);
+
+      } else if (scopeFilter === "transfers") {
+
+        // Show stats for all pending transfer requests across all dates
 
       } else if (timeframeFilter && timeframeFilter !== "all") {
 
@@ -3131,6 +3160,12 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
                 onClick={() => {
                   setMainViewMode("all_tasks");
                   setScopeFilter(tab.id);
+                  if (tab.id === "transfers") {
+                    setTimeframeFilter("all");
+                    setDateFilterPreset("all");
+                    setDateFilterStart("");
+                    setDateFilterEnd("");
+                  }
                   setCurrentPage(1);
                 }}
                 className={cn(

@@ -202,7 +202,8 @@ class TaskRepository:
         search: Optional[str] = None,
         team_employee_ids: Optional[list[str]] = None,
         sub_category: Optional[str] = None,
-        department: Optional[str] = None
+        department: Optional[str] = None,
+        view: Optional[str] = None,
     ):
         collection = await cls.get_collection()
         
@@ -481,6 +482,9 @@ class TaskRepository:
                     ]
                 })
 
+        if view == "transfers":
+            and_conditions.append({"transfer_request.status": "pending"})
+
         date_range_cond = cls._build_due_date_range_cond(start_date, end_date)
         if date_range_cond:
             and_conditions.append(date_range_cond)
@@ -489,8 +493,13 @@ class TaskRepository:
 
         total = await collection.count_documents(query)
 
-        # In Today's Work view, prioritize today's tasks first at the top, then recent overdue tasks
-        sort_criteria = [("due_date", -1), ("created_at", -1)]
+        # Upcoming, Total Tasks, Date Range, and Transfers views sort earliest due_date first;
+        # Today's Work keeps today's tasks at the top above older overdue tasks.
+        tf_norm = timeline_filter.lower().strip() if timeline_filter else ""
+        if tf_norm in ["upcoming", "all", ""] or date_range_cond is not None or view == "transfers":
+            sort_criteria = [("due_date", 1), ("created_at", -1)]
+        else:
+            sort_criteria = [("due_date", -1), ("created_at", -1)]
 
         if page and limit:
             skip = (page - 1) * limit
@@ -567,6 +576,7 @@ class TaskRepository:
         department: Optional[str] = None,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
+        view: Optional[str] = None,
     ):
         collection = await cls.get_collection()
         
@@ -823,6 +833,8 @@ class TaskRepository:
                     conds.append({"$nor": issue_nor_clauses})
                 if dept_assign_match:
                     conds.append(dept_assign_match)
+                if view == "transfers":
+                    conds.append({"transfer_request.status": "pending"})
                 if date_range_cond:
                     conds.append(date_range_cond)
                 elif timeline_cond:
@@ -872,6 +884,8 @@ class TaskRepository:
             parts = []
             if dept_assign_match:
                 parts.append(dept_assign_match)
+            if view == "transfers":
+                parts.append({"transfer_request.status": "pending"})
             if date_range_cond:
                 parts.append(date_range_cond)
             parts.append(cond)

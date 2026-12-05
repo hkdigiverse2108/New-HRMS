@@ -578,7 +578,8 @@ class TaskService:
         search: Optional[str] = None,
         team_employee_ids: Optional[list[str]] = None,
         sub_category: Optional[str] = None,
-        department: Optional[str] = None
+        department: Optional[str] = None,
+        view: Optional[str] = None,
     ):
         cache_key = make_list_key(
             "tasks",
@@ -603,7 +604,8 @@ class TaskService:
             search=search,
             team_employee_ids=",".join(team_employee_ids) if team_employee_ids else None,
             sub_category=sub_category,
-            department=department
+            department=department,
+            view=view,
         )
         cached = await get_cache(cache_key)
         if cached is not None:
@@ -637,7 +639,8 @@ class TaskService:
             search,
             team_employee_ids,
             sub_category,
-            department=department
+            department=department,
+            view=view,
         )
         
         items = result.get("data", [])
@@ -964,12 +967,14 @@ class TaskService:
         department: Optional[str] = None,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
+        view: Optional[str] = None,
     ):
         team_key = f"team_{len(team_employee_ids)}" if team_employee_ids is not None else 'all'
         dept_key = department or 'all'
         sd_key = start_date.isoformat() if start_date else 'all'
         ed_key = end_date.isoformat() if end_date else 'all'
-        cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}:{sd_key}:{ed_key}"
+        view_key = view or 'all'
+        cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}:{sd_key}:{ed_key}:{view_key}"
         cached = await get_cache(cache_key)
         if cached is not None:
             return cached
@@ -993,6 +998,7 @@ class TaskService:
             department=department,
             start_date=start_date,
             end_date=end_date,
+            view=view,
         )
         await set_cache(cache_key, stats, ttl=60)
         return stats

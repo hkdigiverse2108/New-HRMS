@@ -113,7 +113,16 @@ export function NotificationsStrip() {
                       else if (t.includes("project") || title.includes("project")) target = "/work/projects";
                     }
                     if (target) {
-                      window.dispatchEvent(new CustomEvent("navigate_tab", { detail: target }));
+                      const isTransferNotif =
+                        target.includes("tab=transfers") ||
+                        (n.title || "").toLowerCase().includes("transfer");
+                      if (isTransferNotif) {
+                        sessionStorage.setItem("tasks_open_transfers", "1");
+                        window.dispatchEvent(new CustomEvent("tasks_open_transfers"));
+                        window.dispatchEvent(new CustomEvent("navigate_tab", { detail: "/tasks" }));
+                      } else {
+                        window.dispatchEvent(new CustomEvent("navigate_tab", { detail: target }));
+                      }
                     }
                   }}
                 >
