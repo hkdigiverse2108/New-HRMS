@@ -582,6 +582,10 @@ async def get_task_stats(
 
     status: Optional[str] = Query(None, description="Status filter"),
 
+    start_date: Optional[date] = Query(None, description="Start date (YYYY-MM-DD)"),
+
+    end_date: Optional[date] = Query(None, description="End date (YYYY-MM-DD)"),
+
     current_user: dict = Depends(get_current_employee)
 
 ):
@@ -660,7 +664,9 @@ async def get_task_stats(
 
     dept_key = department or 'all'
     team_key = f"team_{len(team_employee_ids)}" if team_employee_ids is not None else 'all'
-    cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}"
+    sd_key = start_date.isoformat() if start_date else 'all'
+    ed_key = end_date.isoformat() if end_date else 'all'
+    cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}:{sd_key}:{ed_key}"
 
     cached = await get_cache(cache_key)
     if cached is not None:
@@ -679,7 +685,9 @@ async def get_task_stats(
         search=search,
         timeline_filter=timeline_filter,
         status=status,
-        department=department
+        department=department,
+        start_date=start_date,
+        end_date=end_date,
     )
 
     await set_cache(cache_key, result, ttl=60)

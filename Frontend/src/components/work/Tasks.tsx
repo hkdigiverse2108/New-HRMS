@@ -28,7 +28,7 @@ import { SearchableSelect } from "@/components/ui/select";
 
 import { toast } from "@/lib/toast";
 
-import { format, isToday, isBefore, isAfter, startOfDay } from "date-fns";
+import { format, isToday, isBefore, isAfter, startOfDay, addDays, subDays, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from "date-fns";
 
 import { useSortableData } from "@/hooks/useSortableData";
 
@@ -486,6 +486,55 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
 
   const [timeframeFilter, setTimeframeFilter] = useState<TimeframeFilter>("today");
+
+  type DateFilterPreset = "all" | "today" | "yesterday" | "tomorrow" | "this_week" | "last_week" | "this_month" | "last_month" | "custom";
+  const [dateFilterPreset, setDateFilterPreset] = useState<DateFilterPreset>("all");
+  const [dateFilterStart, setDateFilterStart] = useState<string>("");
+  const [dateFilterEnd, setDateFilterEnd] = useState<string>("");
+  const [isDateFilterOpen, setIsDateFilterOpen] = useState(false);
+
+  const applyDateFilterPreset = useCallback((preset: DateFilterPreset) => {
+    const now = new Date();
+    setDateFilterPreset(preset);
+    if (preset === "all") {
+      setDateFilterStart("");
+      setDateFilterEnd("");
+      setIsDateFilterOpen(false);
+      return;
+    }
+    if (preset === "custom") {
+      return;
+    }
+    let start = now;
+    let end = now;
+    if (preset === "today") {
+      start = now;
+      end = now;
+    } else if (preset === "yesterday") {
+      start = subDays(now, 1);
+      end = start;
+    } else if (preset === "tomorrow") {
+      start = addDays(now, 1);
+      end = start;
+    } else if (preset === "this_week") {
+      start = startOfWeek(now, { weekStartsOn: 1 });
+      end = endOfWeek(now, { weekStartsOn: 1 });
+    } else if (preset === "last_week") {
+      const prev = subDays(now, 7);
+      start = startOfWeek(prev, { weekStartsOn: 1 });
+      end = endOfWeek(prev, { weekStartsOn: 1 });
+    } else if (preset === "this_month") {
+      start = startOfMonth(now);
+      end = endOfMonth(now);
+    } else if (preset === "last_month") {
+      const prevM = subMonths(now, 1);
+      start = startOfMonth(prevM);
+      end = endOfMonth(prevM);
+    }
+    setDateFilterStart(format(start, "yyyy-MM-dd"));
+    setDateFilterEnd(format(end, "yyyy-MM-dd"));
+    setIsDateFilterOpen(false);
+  }, []);
 
   // K15: category filter (transcript — category field)
 
@@ -1060,6 +1109,8 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
     setCurrentPage(1);
   }, [
     timeframeFilter,
+    dateFilterStart,
+    dateFilterEnd,
     subCategoryFilter,
     departmentFilter,
     projectFilter,
@@ -1091,7 +1142,10 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
       params.append("target_date", todayDateStr);
 
-      if (timeframeFilter && timeframeFilter !== "all") {
+      if (dateFilterStart || dateFilterEnd) {
+        if (dateFilterStart) params.append("start_date", dateFilterStart);
+        if (dateFilterEnd) params.append("end_date", dateFilterEnd);
+      } else if (timeframeFilter && timeframeFilter !== "all") {
 
         params.append("timeline_filter", timeframeFilter);
 
@@ -1225,7 +1279,12 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
       }
 
-      if (timeframeFilter && timeframeFilter !== "all") {
+      if (dateFilterStart || dateFilterEnd) {
+
+        if (dateFilterStart) statsParams.append("start_date", dateFilterStart);
+        if (dateFilterEnd) statsParams.append("end_date", dateFilterEnd);
+
+      } else if (timeframeFilter && timeframeFilter !== "all") {
 
         statsParams.append("timeline_filter", timeframeFilter);
 
@@ -1441,6 +1500,10 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
     pageSize,
 
     timeframeFilter,
+
+    dateFilterStart,
+
+    dateFilterEnd,
 
     statusFilter,
 
@@ -3270,9 +3333,149 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
             )}
 
+            {/* Date Range Filter (default: none selected; Today/Yesterday/Tomorrow/Week/Month/Custom) */}
+            <div className="flex flex-col items-stretch sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase">Date:</span>
+              <Popover open={isDateFilterOpen} onOpenChange={setIsDateFilterOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className={cn(
+                      "h-[32px] px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap",
+                      dateFilterPreset !== "all"
+                        ? "bg-primary/10 border-primary/40 text-primary"
+                        : "bg-background border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                    )}
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {dateFilterPreset === "all"
+                        ? "Select Date"
+                        : dateFilterPreset === "today"
+                        ? `Today (${formatDateDMY(dateFilterStart)})`
+                        : dateFilterPreset === "yesterday"
+                        ? `Yesterday (${formatDateDMY(dateFilterStart)})`
+                        : dateFilterPreset === "tomorrow"
+                        ? `Tomorrow (${formatDateDMY(dateFilterStart)})`
+                        : dateFilterPreset === "this_week"
+                        ? "This Week"
+                        : dateFilterPreset === "last_week"
+                        ? "Last Week"
+                        : dateFilterPreset === "this_month"
+                        ? "This Month"
+                        : dateFilterPreset === "last_month"
+                        ? "Last Month"
+                        : dateFilterStart || dateFilterEnd
+                        ? `${dateFilterStart ? formatDateDMY(dateFilterStart) : "..."} → ${dateFilterEnd ? formatDateDMY(dateFilterEnd) : "..."}`
+                        : "Custom Range"}
+                    </span>
+                    {dateFilterPreset !== "all" ? (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          applyDateFilterPreset("all");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            applyDateFilterPreset("all");
+                          }
+                        }}
+                        className="ml-0.5 p-0.5 rounded-full hover:bg-primary/20"
+                        title="Clear date filter"
+                      >
+                        <X className="w-3 h-3" />
+                      </span>
+                    ) : (
+                      <ChevronDown className="w-3 h-3 opacity-60" />
+                    )}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[300px] p-3 rounded-2xl border border-border/60 shadow-xl z-[250]" align="start">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                        Quick Date Filters
+                      </span>
+                      {dateFilterPreset !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => applyDateFilterPreset("all")}
+                          className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        { id: "today", label: "Today" },
+                        { id: "yesterday", label: "Yesterday" },
+                        { id: "tomorrow", label: "Tomorrow" },
+                        { id: "this_week", label: "This Week" },
+                        { id: "last_week", label: "Last Week" },
+                        { id: "this_month", label: "This Month" },
+                        { id: "last_month", label: "Last Month" },
+                        { id: "custom", label: "Custom" },
+                      ] as { id: DateFilterPreset; label: string }[]).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => applyDateFilterPreset(opt.id)}
+                          className={cn(
+                            "px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-colors cursor-pointer border",
+                            dateFilterPreset === opt.id
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-muted/30 hover:bg-muted text-foreground border-border/40"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 border-t border-border/50 space-y-2">
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                        Selected / Custom Dates
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="block text-[10px] font-semibold text-muted-foreground mb-1">From</span>
+                          <DatePicker
+                            value={dateFilterStart}
+                            onChange={(val) => {
+                              setDateFilterPreset("custom");
+                              setDateFilterStart(val);
+                            }}
+                            placeholder="From date"
+                            className="h-[32px] text-xs"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-semibold text-muted-foreground mb-1">To</span>
+                          <DatePicker
+                            value={dateFilterEnd}
+                            minDate={dateFilterStart}
+                            onChange={(val) => {
+                              setDateFilterPreset("custom");
+                              setDateFilterEnd(val);
+                            }}
+                            placeholder="To date"
+                            className="h-[32px] text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+
           </div>
 
-          {(statusFilter !== "All" || priorityFilter !== "All" || timeframeFilter !== "today" || scopeFilter !== "all" || categoryFilter !== "All" || subCategoryFilter !== "All" || projectFilter !== "All" || departmentFilter !== "All" || assignedToFilter !== "All" || assignedByFilter !== "All" || (canViewAllTasks && mainViewMode !== "all_tasks")) && (
+          {(statusFilter !== "All" || priorityFilter !== "All" || timeframeFilter !== "today" || dateFilterPreset !== "all" || scopeFilter !== "all" || categoryFilter !== "All" || subCategoryFilter !== "All" || projectFilter !== "All" || departmentFilter !== "All" || assignedToFilter !== "All" || assignedByFilter !== "All" || (canViewAllTasks && mainViewMode !== "all_tasks")) && (
 
             <button
 
@@ -3283,6 +3486,12 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
                 setPriorityFilter("All");
 
                 setTimeframeFilter("today");
+
+                setDateFilterPreset("all");
+
+                setDateFilterStart("");
+
+                setDateFilterEnd("");
 
                 setScopeFilter("all");
 

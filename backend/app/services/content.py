@@ -1,5 +1,6 @@
 from typing import Optional
 from datetime import timedelta, datetime
+from app.utils.date_utils import shift_sunday_date, shift_sunday_iso
 from app.repository.content import ContentRepository
 from app.repository.project import ProjectRepository
 from app.repository.employee import EmployeeRepository
@@ -218,7 +219,7 @@ class ContentService:
                 # 2. Check if ANY open CC creation task already exists for this project
                 open_task = next((t for t in existing_tasks if not t.get("is_deleted") and t.get("status") not in ["completed", "done"]), None)
                 if open_task:
-                    due_date_val = max(today, last_date) if last_date else today
+                    due_date_val = shift_sunday_date(max(today, last_date) if last_date else today)
                     update_fields = {
                         "last_cc_date": last_date_str,
                         "due_date": due_date_val.strftime("%Y-%m-%d"),
@@ -233,7 +234,7 @@ class ContentService:
                     continue
 
                 # 3. Create the new CC creation task
-                due_date_val = max(today, last_date) if last_date else today
+                due_date_val = shift_sunday_date(max(today, last_date) if last_date else today)
                 task_title = f"📅 Create Content Calendar: {proj_name}"
                 if last_date:
                     task_desc = f"Plan and create new Content Calendar posting ideas for {proj_name}. Current calendar ends on {last_date_str} ({cc_days_before} days threshold)."
@@ -505,8 +506,9 @@ class ContentService:
                 new_title = mapping.get("title")
                 if new_title and task.get("title") != new_title:
                     update_payload["title"] = new_title
-                if date_str and task.get("due_date") != date_str:
-                    update_payload["due_date"] = date_str
+                shifted_date_str = shift_sunday_iso(date_str) if date_str else date_str
+                if shifted_date_str and task.get("due_date") != shifted_date_str:
+                    update_payload["due_date"] = shifted_date_str
                 if not task.get("sub_category"):
                     update_payload["sub_category"] = role_to_subcat.get(role, "General")
                 if task.get("assigned_to") != emp_id:
@@ -587,8 +589,9 @@ class ContentService:
                 from datetime import date as py_date
                 if isinstance(date_val, (py_date, datetime)):
                     due_date_obj = date_val if isinstance(date_val, py_date) and not isinstance(date_val, datetime) else date_val.date()
+                    due_date_obj = shift_sunday_date(due_date_obj)
                 elif date_str:
-                    due_date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
+                    due_date_obj = shift_sunday_date(datetime.strptime(date_str, "%Y-%m-%d").date())
                 else:
                     due_date_obj = None
                     
@@ -832,10 +835,10 @@ class ContentService:
             if stage not in insert_data:
                 insert_data[stage] = {}
             if insert_data[stage].get("date") is None:
-                insert_data[stage]["date"] = (schedule_date - timedelta(days=offset)).isoformat()
+                insert_data[stage]["date"] = shift_sunday_date(schedule_date - timedelta(days=offset)).isoformat()
                 
         if insert_data.get("caption_date") is None:
-            insert_data["caption_date"] = (schedule_date - timedelta(days=settings.approval_days_before)).isoformat()
+            insert_data["caption_date"] = shift_sunday_date(schedule_date - timedelta(days=settings.approval_days_before)).isoformat()
 
         # For static Post deliverables, default Script, Shoot, Thumbnail to "Not Required"
         if insert_data.get("content_type") in ["Post", "Carousel", "Story"]:
@@ -1012,10 +1015,10 @@ class ContentService:
                                 od = dt_cls.strptime(ods, "%Y-%m-%d").date()
                                 shifted = od + timedelta(days=delta_days)
                                 if shifted <= new_dt:
-                                    return shifted.isoformat()
+                                    return shift_sunday_date(shifted).isoformat()
                             except Exception:
                                 pass
-                        return (new_dt - timedelta(days=default_offset_days)).isoformat()
+                        return shift_sunday_date(new_dt - timedelta(days=default_offset_days)).isoformat()
 
                     # 1. Script Date
                     old_sc_date = (existing_item.get("script") or {}).get("date")

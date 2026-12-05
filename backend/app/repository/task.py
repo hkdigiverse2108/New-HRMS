@@ -159,6 +159,25 @@ class TaskRepository:
             logger.error(f"Error computing issue nor clauses: {e}")
             return []
 
+    @staticmethod
+    def _build_due_date_range_cond(start_date: Optional[date], end_date: Optional[date]) -> Optional[dict]:
+        if not start_date and not end_date:
+            return None
+        dt_query: dict = {}
+        str_query: dict = {}
+        if start_date:
+            dt_query["$gte"] = datetime.combine(start_date, datetime.min.time())
+            str_query["$gte"] = start_date.strftime("%Y-%m-%d")
+        if end_date:
+            dt_query["$lte"] = datetime.combine(end_date, datetime.max.time())
+            str_query["$lte"] = end_date.strftime("%Y-%m-%d") + "\uffff"
+        return {
+            "$or": [
+                {"due_date": dt_query},
+                {"due_date": str_query},
+            ]
+        }
+
     @classmethod
     async def get_all(
         cls, 
@@ -462,13 +481,9 @@ class TaskRepository:
                     ]
                 })
 
-        if start_date or end_date:
-            date_query = {}
-            if start_date:
-                date_query["$gte"] = datetime.combine(start_date, datetime.min.time())
-            if end_date:
-                date_query["$lte"] = datetime.combine(end_date, datetime.max.time())
-            and_conditions.append({"due_date": date_query})
+        date_range_cond = cls._build_due_date_range_cond(start_date, end_date)
+        if date_range_cond:
+            and_conditions.append(date_range_cond)
 
         query = {"$and": and_conditions} if len(and_conditions) > 1 else and_conditions[0]
 
@@ -549,7 +564,9 @@ class TaskRepository:
         search: Optional[str] = None,
         timeline_filter: Optional[str] = None,
         status: Optional[str] = None,
-        department: Optional[str] = None
+        department: Optional[str] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
     ):
         collection = await cls.get_collection()
         
@@ -788,6 +805,8 @@ class TaskRepository:
             elif raw_st in ["completed", "done"]:
                 status_cond = {"status": {"$in": ["completed", "done"]}}
 
+        date_range_cond = cls._build_due_date_range_cond(start_date, end_date)
+
         def make_stage_match(stage_name: Optional[str] = None):
             conds = []
             if timeline_filter and timeline_filter.lower().strip() == "client_issue":
@@ -804,7 +823,9 @@ class TaskRepository:
                     conds.append({"$nor": issue_nor_clauses})
                 if dept_assign_match:
                     conds.append(dept_assign_match)
-                if timeline_cond:
+                if date_range_cond:
+                    conds.append(date_range_cond)
+                elif timeline_cond:
                     conds.append(timeline_cond)
             if status_cond:
                 conds.append(status_cond)
@@ -851,6 +872,8 @@ class TaskRepository:
             parts = []
             if dept_assign_match:
                 parts.append(dept_assign_match)
+            if date_range_cond:
+                parts.append(date_range_cond)
             parts.append(cond)
             if exclude_twins and issue_nor_clauses:
                 parts.append({"$nor": issue_nor_clauses})

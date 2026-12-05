@@ -283,6 +283,9 @@ class TaskService:
         try:
             collection = await TaskRepository.get_collection()
             now = datetime.utcnow()
+            # Skip automatic daily routine task generation on Sundays
+            if now.weekday() == 6:
+                return
             start_of_today = datetime(now.year, now.month, now.day)
             end_of_today = datetime(now.year, now.month, now.day, 23, 59, 59, 999999)
 
@@ -958,11 +961,15 @@ class TaskService:
         search: Optional[str] = None,
         timeline_filter: Optional[str] = None,
         status: Optional[str] = None,
-        department: Optional[str] = None
+        department: Optional[str] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
     ):
         team_key = f"team_{len(team_employee_ids)}" if team_employee_ids is not None else 'all'
         dept_key = department or 'all'
-        cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}"
+        sd_key = start_date.isoformat() if start_date else 'all'
+        ed_key = end_date.isoformat() if end_date else 'all'
+        cache_key = f"tasks:stats:{involved_emp_id or 'all'}:{target_date or 'today'}:{assigned_to or 'all'}:{assigned_by or 'all'}:{task_category or 'all'}:{sub_category or 'all'}:{project_id or 'all'}:{priority or 'all'}:{search or ''}:{timeline_filter or 'all'}:{status or 'all'}:{dept_key}:{team_key}:{sd_key}:{ed_key}"
         cached = await get_cache(cache_key)
         if cached is not None:
             return cached
@@ -983,7 +990,9 @@ class TaskService:
             search=search,
             timeline_filter=timeline_filter,
             status=status,
-            department=department
+            department=department,
+            start_date=start_date,
+            end_date=end_date,
         )
         await set_cache(cache_key, stats, ttl=60)
         return stats

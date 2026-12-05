@@ -408,12 +408,13 @@ class ProjectService:
                             from app.services.task import TaskService
                             from app.schemas.task import TaskCreate
                             from datetime import date, timedelta
+                            from app.utils.date_utils import shift_sunday_date
                             proj_name = (
                                 data_dict.get("general", {}).get("project_name")
                                 or (old_project.get("general", {}).get("project_name") if old_project else None)
                                 or "Project"
                             )
-                            due_date = date.today() + timedelta(days=7)
+                            due_date = shift_sunday_date(date.today() + timedelta(days=7))
                             task_create = TaskCreate(
                                 title=f"📅 Create Content Calendar: {proj_name}",
                                 assigned_to=new_emp_id,
