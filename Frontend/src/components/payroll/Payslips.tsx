@@ -303,82 +303,130 @@ export function Payslips() {
     }
   };
 
-  // Direct PDF file download using html2pdf.js (same A4 table styling)
+  // Direct PDF file download using html2pdf.js (preserves exact UI colors, borders, alignment & 1-page A4 fit)
   const handleDownloadPdf = async () => {
     const doc = document.getElementById("payslip-doc");
     if (!doc || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
     let container: HTMLDivElement | null = null;
     try {
+      try {
+        await document.fonts?.ready;
+      } catch {
+        // Ignore font readiness errors
+      }
+
+      const colorCanvas = document.createElement("canvas");
+      colorCanvas.width = colorCanvas.height = 1;
+      const colorCtx = colorCanvas.getContext("2d", { willReadFrequently: true });
+      const colorCache = new Map<string, string>();
+      const toRgba = (cssColor: string) => {
+        const cached = colorCache.get(cssColor);
+        if (cached) return cached;
+        let out = "rgba(0, 0, 0, 0)";
+        if (colorCtx) {
+          colorCtx.clearRect(0, 0, 1, 1);
+          colorCtx.fillStyle = "rgba(0, 0, 0, 0)";
+          colorCtx.fillStyle = cssColor;
+          colorCtx.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = colorCtx.getImageData(0, 0, 1, 1).data;
+          out = `rgba(${r}, ${g}, ${b}, ${+(a / 255).toFixed(3)})`;
+        }
+        colorCache.set(cssColor, out);
+        return out;
+      };
+      const UNSUPPORTED_COLOR = /\b(oklch|oklab|lch|lab|color-mix|color)\(/i;
+      const convertColors = (value: string) => {
+        let result = "";
+        let i = 0;
+        const re = /\b(oklch|oklab|lch|lab|color-mix|color)\(/gi;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(value))) {
+          let depth = 0;
+          let end = m.index + m[0].length - 1;
+          for (; end < value.length; end++) {
+            if (value[end] === "(") depth++;
+            else if (value[end] === ")" && --depth === 0) break;
+          }
+          result += value.slice(i, m.index) + toRgba(value.slice(m.index, end + 1));
+          i = end + 1;
+          re.lastIndex = i;
+        }
+        return result + value.slice(i);
+      };
+      const COLOR_PROPS = [
+        "color", "background-color", "background-image",
+        "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+        "outline-color", "text-decoration-color", "text-shadow", "box-shadow", "-webkit-text-stroke-color",
+      ];
+      const inlineSafeColors = (el: Element, view: Window) => {
+        const cs = view.getComputedStyle(el);
+        const style = (el as HTMLElement).style;
+        if (!style) return;
+        for (const prop of COLOR_PROPS) {
+          const v = cs.getPropertyValue(prop);
+          if (v && UNSUPPORTED_COLOR.test(v)) style.setProperty(prop, convertColors(v), "important");
+        }
+      };
+
       const clone = doc.cloneNode(true) as HTMLElement;
-      clone.style.setProperty("width", "190mm", "important");
-      clone.style.setProperty("max-width", "190mm", "important");
+      clone.id = "payslip-doc-pdf";
+      clone.style.setProperty("width", "733px", "important");
+      clone.style.setProperty("max-width", "733px", "important");
       clone.style.setProperty("padding", "0", "important");
       clone.style.setProperty("margin", "0", "important");
       clone.style.setProperty("box-shadow", "none", "important");
       clone.style.setProperty("overflow", "visible", "important");
       clone.style.setProperty("background", "#ffffff", "important");
-      clone.style.setProperty("color", "#000000", "important");
 
-      const table = clone.querySelector("table");
-      if (table) {
-        (table as HTMLElement).style.setProperty("min-width", "0", "important");
-        (table as HTMLElement).style.setProperty("width", "100%", "important");
-        (table as HTMLElement).style.setProperty("border-collapse", "collapse", "important");
-        (table as HTMLElement).style.setProperty("border", "2px solid #000000", "important");
-        (table as HTMLElement).style.setProperty("background", "#ffffff", "important");
+      const outerTable = clone.querySelector("table");
+      if (outerTable) {
+        (outerTable as HTMLElement).style.setProperty("min-width", "0", "important");
+        (outerTable as HTMLElement).style.setProperty("width", "100%", "important");
       }
 
       container = document.createElement("div");
+      container.className = "payslip-pdf-capture";
       container.style.cssText =
-        "position:fixed;left:-10000px;top:0;width:190mm;background:#ffffff;color:#000000;z-index:-1;";
+        "position:fixed;left:-10000px;top:0;width:733px;background:#ffffff;z-index:-1;";
       container.appendChild(clone);
       document.body.appendChild(container);
+
+      // Compact cell padding slightly if needed so the entire payslip fits on 1 A4 page (<= 1040px)
+      if (clone.scrollHeight > 1040) {
+        clone.querySelectorAll("th, td").forEach(cellEl => {
+          const s = (cellEl as HTMLElement).style;
+          s.setProperty("padding-top", "4px", "important");
+          s.setProperty("padding-bottom", "4px", "important");
+          s.setProperty("font-size", "11px", "important");
+        });
+      }
+      if (clone.scrollHeight > 1040) {
+        clone.style.setProperty("zoom", String(1040 / clone.scrollHeight), "important");
+      }
 
       const html2pdfModule: any = await import("html2pdf.js");
       const html2pdf = html2pdfModule.default || html2pdfModule;
 
       await html2pdf()
         .set({
-          margin: [10, 10, 10, 10],
+          margin: [8, 8, 8, 8],
           filename: `${fileTitle}.pdf`,
           image: { type: "jpeg", quality: 0.98 },
           html2canvas: {
             scale: 2,
             useCORS: true,
             logging: false,
+            scrollX: 0,
+            scrollY: 0,
             backgroundColor: "#ffffff",
             onclone: (clonedDoc: Document) => {
+              const view = clonedDoc.defaultView || window;
               clonedDoc.documentElement.style.setProperty("background", "#ffffff", "important");
               clonedDoc.body.style.setProperty("background", "#ffffff", "important");
-              // Remove app stylesheets that use oklch() colors unsupported by html2canvas,
-              // and apply explicit hex-only payslip styles instead.
-              clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach(el => el.remove());
-              const style = clonedDoc.createElement("style");
-              style.textContent = `
-                * { box-sizing: border-box; color: #000000; }
-                body { margin: 0; padding: 0; background: #ffffff; font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; }
-                #payslip-doc { width: 100%; background: #ffffff; padding: 0; margin: 0; }
-                #payslip-doc table { width: 100%; border-collapse: collapse; border: 2px solid #000000; table-layout: fixed; font-size: 11px; background: #ffffff; }
-                #payslip-doc col.w-\\[30\\%\\] { width: 30%; }
-                #payslip-doc col.w-\\[22\\%\\] { width: 22%; }
-                #payslip-doc col.w-\\[18\\%\\] { width: 18%; }
-                #payslip-doc th, #payslip-doc td { border: 1px solid #000000; padding: 5px 8px; font-size: 11px; line-height: 1.35; vertical-align: middle; color: #000000; }
-                #payslip-doc .border-b-2 { border-bottom-width: 2px; border-bottom-color: #000000; }
-                #payslip-doc .border-t-2 { border-top-width: 2px; border-top-color: #000000; }
-                #payslip-doc .bg-slate-50 { background-color: #f8fafc; }
-                #payslip-doc .bg-slate-100 { background-color: #f1f5f9; }
-                #payslip-doc .text-center { text-align: center; }
-                #payslip-doc .text-right { text-align: right; }
-                #payslip-doc .font-bold { font-weight: 700; }
-                #payslip-doc .font-semibold { font-weight: 600; }
-                #payslip-doc .uppercase { text-transform: uppercase; }
-                #payslip-doc .text-\\[15px\\] { font-size: 14px; }
-                #payslip-doc .text-\\[14px\\] { font-size: 13px; }
-                #payslip-doc .text-\\[12px\\] { font-size: 11px; }
-                #payslip-doc .px-1 { padding-left: 4px; padding-right: 4px; }
-              `;
-              clonedDoc.head.appendChild(style);
+              clonedDoc
+                .querySelectorAll(".payslip-pdf-capture, .payslip-pdf-capture *")
+                .forEach(el => inlineSafeColors(el, view));
             },
           },
           jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
