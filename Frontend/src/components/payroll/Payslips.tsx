@@ -104,6 +104,7 @@ export function Payslips() {
   const [draft, setDraft] = useState<Draft | null>(null); // set while the payslip is being edited
   const [isSaving, setIsSaving] = useState(false);
   const [isEmailing, setIsEmailing] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const fetchPayslips = useCallback(async (m: string | null) => {
     setDraft(null);
@@ -204,7 +205,26 @@ export function Payslips() {
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   };
 
-  // Print / save as PDF only the payslip, on one A4 page with no browser header or footer
+  const getPayslipPrintCss = () => `
+    @page { size: A4; margin: 0; }
+    html, body { margin: 0; padding: 0; background: #fff !important; color: #000 !important; font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; }
+    body { padding: 10mm; }
+    #payslip-doc { padding: 0 !important; max-width: none !important; width: 100% !important; box-shadow: none !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
+    #payslip-doc table { width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; border: 2px solid #000 !important; table-layout: fixed !important; background: #fff !important; }
+    #payslip-doc th, #payslip-doc td { border: 1px solid #000 !important; padding: 4px 8px !important; font-size: 11px !important; line-height: 1.35 !important; vertical-align: middle !important; color: #000 !important; }
+    #payslip-doc .border-b-2 { border-bottom-width: 2px !important; border-bottom-color: #000 !important; }
+    #payslip-doc .border-t-2 { border-top-width: 2px !important; border-top-color: #000 !important; }
+    #payslip-doc .bg-slate-50 { background-color: #f8fafc !important; }
+    #payslip-doc .bg-slate-100 { background-color: #f1f5f9 !important; }
+    #payslip-doc .text-center { text-align: center !important; }
+    #payslip-doc .text-right { text-align: right !important; }
+    #payslip-doc .font-bold { font-weight: 700 !important; }
+    #payslip-doc .font-semibold { font-weight: 600 !important; }
+    #payslip-doc .uppercase { text-transform: uppercase !important; }
+    #payslip-doc * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  `;
+
+  // Print only the payslip, on one A4 page with full table borders and no browser header or footer
   const handlePrint = () => {
     const doc = document.getElementById("payslip-doc");
     if (!doc) return;
@@ -217,24 +237,42 @@ export function Payslips() {
       frame.remove();
       return;
     }
-    // Same styles as the app (Tailwind) so the table looks identical
-    const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-      .map(el => el.outerHTML)
-      .join("");
+
+    // Inline already-loaded stylesheet rules so the iframe never prints unstyled while <link> is fetching
+    const inlinedRules: string[] = [];
+    const fallbackLinks: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        const rules = sheet.cssRules;
+        if (rules) {
+          inlinedRules.push(Array.from(rules).map(r => r.cssText).join("\n"));
+          continue;
+        }
+      } catch {
+        // Cross-origin stylesheet (e.g. Google Fonts)
+      }
+      if (sheet.href) {
+        fallbackLinks.push(`<link rel="stylesheet" href="${sheet.href}">`);
+      }
+    }
+
     fdoc.open();
-    fdoc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${fileTitle}</title>${styles}
-      <style>
-        @page { size: A4; margin: 0; }
-        html, body { margin: 0; padding: 0; background: #fff; }
-        body { padding: 10mm; }
-        #payslip-doc { padding: 0 !important; max-width: none !important; box-shadow: none !important; overflow: visible !important; }
-        #payslip-doc table { min-width: 0 !important; }
-        #payslip-doc td, #payslip-doc th { padding-top: 4px !important; padding-bottom: 4px !important; font-size: 11px !important; }
-        #payslip-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      </style></head><body>${doc.outerHTML}</body></html>`);
+    fdoc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${fileTitle}</title>
+      ${fallbackLinks.join("")}
+      <style>${inlinedRules.join("\n")}</style>
+      <style>${getPayslipPrintCss()}</style>
+    </head><body>${doc.outerHTML}</body></html>`);
     fdoc.close();
 
-    const print = () => {
+    let printed = false;
+    const print = async () => {
+      if (printed) return;
+      printed = true;
+      try {
+        await fdoc.fonts?.ready;
+      } catch {
+        // Ignore font readiness failures
+      }
       // Shrink to fit if it is still taller than one A4 page (297mm minus the 10mm margins ≈ 1046px)
       const content = fdoc.getElementById("payslip-doc");
       const height = content?.scrollHeight ?? 0;
@@ -246,9 +284,117 @@ export function Payslips() {
       document.title = previous;
       setTimeout(() => frame.remove(), 1000);
     };
-    // Wait for stylesheets inside the frame before printing
-    if (fdoc.readyState === "complete") setTimeout(print, 300);
-    else frame.onload = () => setTimeout(print, 300);
+
+    const links = Array.from(fdoc.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[];
+    if (links.length === 0) {
+      setTimeout(print, 100);
+    } else {
+      Promise.all(
+        links.map(
+          l =>
+            new Promise<void>(resolve => {
+              if (l.sheet) return resolve();
+              l.addEventListener("load", () => resolve(), { once: true });
+              l.addEventListener("error", () => resolve(), { once: true });
+              setTimeout(resolve, 800);
+            })
+        )
+      ).then(() => setTimeout(print, 100));
+    }
+  };
+
+  // Direct PDF file download using html2pdf.js (same A4 table styling)
+  const handleDownloadPdf = async () => {
+    const doc = document.getElementById("payslip-doc");
+    if (!doc || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    let container: HTMLDivElement | null = null;
+    try {
+      const clone = doc.cloneNode(true) as HTMLElement;
+      clone.style.setProperty("width", "190mm", "important");
+      clone.style.setProperty("max-width", "190mm", "important");
+      clone.style.setProperty("padding", "0", "important");
+      clone.style.setProperty("margin", "0", "important");
+      clone.style.setProperty("box-shadow", "none", "important");
+      clone.style.setProperty("overflow", "visible", "important");
+      clone.style.setProperty("background", "#ffffff", "important");
+      clone.style.setProperty("color", "#000000", "important");
+
+      const table = clone.querySelector("table");
+      if (table) {
+        (table as HTMLElement).style.setProperty("min-width", "0", "important");
+        (table as HTMLElement).style.setProperty("width", "100%", "important");
+        (table as HTMLElement).style.setProperty("border-collapse", "collapse", "important");
+        (table as HTMLElement).style.setProperty("border", "2px solid #000000", "important");
+        (table as HTMLElement).style.setProperty("background", "#ffffff", "important");
+      }
+
+      container = document.createElement("div");
+      container.style.cssText =
+        "position:fixed;left:-10000px;top:0;width:190mm;background:#ffffff;color:#000000;z-index:-1;";
+      container.appendChild(clone);
+      document.body.appendChild(container);
+
+      const html2pdfModule: any = await import("html2pdf.js");
+      const html2pdf = html2pdfModule.default || html2pdfModule;
+
+      await html2pdf()
+        .set({
+          margin: [10, 10, 10, 10],
+          filename: `${fileTitle}.pdf`,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            backgroundColor: "#ffffff",
+            onclone: (clonedDoc: Document) => {
+              clonedDoc.documentElement.style.setProperty("background", "#ffffff", "important");
+              clonedDoc.body.style.setProperty("background", "#ffffff", "important");
+              // Remove app stylesheets that use oklch() colors unsupported by html2canvas,
+              // and apply explicit hex-only payslip styles instead.
+              clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach(el => el.remove());
+              const style = clonedDoc.createElement("style");
+              style.textContent = `
+                * { box-sizing: border-box; color: #000000; }
+                body { margin: 0; padding: 0; background: #ffffff; font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; }
+                #payslip-doc { width: 100%; background: #ffffff; padding: 0; margin: 0; }
+                #payslip-doc table { width: 100%; border-collapse: collapse; border: 2px solid #000000; table-layout: fixed; font-size: 11px; background: #ffffff; }
+                #payslip-doc col.w-\\[30\\%\\] { width: 30%; }
+                #payslip-doc col.w-\\[22\\%\\] { width: 22%; }
+                #payslip-doc col.w-\\[18\\%\\] { width: 18%; }
+                #payslip-doc th, #payslip-doc td { border: 1px solid #000000; padding: 5px 8px; font-size: 11px; line-height: 1.35; vertical-align: middle; color: #000000; }
+                #payslip-doc .border-b-2 { border-bottom-width: 2px; border-bottom-color: #000000; }
+                #payslip-doc .border-t-2 { border-top-width: 2px; border-top-color: #000000; }
+                #payslip-doc .bg-slate-50 { background-color: #f8fafc; }
+                #payslip-doc .bg-slate-100 { background-color: #f1f5f9; }
+                #payslip-doc .text-center { text-align: center; }
+                #payslip-doc .text-right { text-align: right; }
+                #payslip-doc .font-bold { font-weight: 700; }
+                #payslip-doc .font-semibold { font-weight: 600; }
+                #payslip-doc .uppercase { text-transform: uppercase; }
+                #payslip-doc .text-\\[15px\\] { font-size: 14px; }
+                #payslip-doc .text-\\[14px\\] { font-size: 13px; }
+                #payslip-doc .text-\\[12px\\] { font-size: 11px; }
+                #payslip-doc .px-1 { padding-left: 4px; padding-right: 4px; }
+              `;
+              clonedDoc.head.appendChild(style);
+            },
+          },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        })
+        .from(clone)
+        .save();
+    } catch (err: any) {
+      console.error("Payslip PDF download error:", err);
+      toast.error(err?.message || "Failed to download PDF");
+    } finally {
+      if (container && container.parentNode) {
+        container.parentNode.removeChild(container);
+      }
+      document.querySelectorAll(".html2pdf__container, .html2pdf__overlay").forEach(el => el.remove());
+      setIsDownloadingPdf(false);
+    }
   };
 
   const btn =
@@ -292,8 +438,8 @@ export function Payslips() {
               />
             )}
             {compactHeader && slip && (
-              <button onClick={handlePrint} title="Choose “Save as PDF” in the print dialog" className={`${primaryBtn} col-span-2 sm:col-span-1`}>
-                <Download className="h-4 w-4" /> Download PDF
+              <button onClick={handleDownloadPdf} disabled={isDownloadingPdf} title="Download Salary Slip PDF" className={`${primaryBtn} col-span-2 sm:col-span-1`}>
+                {isDownloadingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF
               </button>
             )}
           </div>
@@ -343,8 +489,8 @@ export function Payslips() {
               </button>
               </>
               )}
-              <button onClick={handlePrint} title="Choose “Save as PDF” in the print dialog" className={`${primaryBtn} col-span-2 sm:col-span-1`}>
-                <Download className="h-4 w-4" /> Download PDF
+              <button onClick={handleDownloadPdf} disabled={isDownloadingPdf} title="Download Salary Slip PDF" className={`${primaryBtn} col-span-2 sm:col-span-1`}>
+                {isDownloadingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF
               </button>
             </>
           )}

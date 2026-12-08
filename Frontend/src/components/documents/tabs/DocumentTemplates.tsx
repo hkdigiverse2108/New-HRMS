@@ -149,14 +149,14 @@ const QUILL_MODULES = {
 // A4 at 96 DPI: 210mm × 297mm
 // Header ~90px + footer ~40px + padding ~60px = ~190px overhead for page 1
 // Page 2+ only footer + padding overhead
-const A4_PAGE1_CONTENT_PX = 955; // pixels available on page 1 (with header)
-const A4_PAGE_N_CONTENT_PX = 955; // pixels available on page 2+ (letterhead header repeats)
-const LINE_HEIGHT_PX = 18.6; // 10pt × 1.4 line-height × 1.333 px/pt
+const A4_PAGE1_CONTENT_PX = 840; // pixels available on page 1 (with letterhead header & padding)
+const A4_PAGE_N_CONTENT_PX = 840; // pixels available on page 2+ (letterhead header repeats)
+const LINE_HEIGHT_PX = 19.5; // 10pt × 1.4 line-height × 1.333 px/pt + paragraph spacing
 
 // Estimate rendered height of an HTML block string
 function estimateBlockHeight(html: string): number {
   const text = html.replace(/<[^>]*>/g, "");
-  const lines = Math.max(1, Math.ceil(text.length / 96));
+  const lines = Math.max(1, Math.ceil(text.length / 84));
   const isTable = html.includes("<table");
   const isHeading = /<h[1-3]/i.test(html);
   const isList = /<[uo]l/i.test(html);
@@ -167,8 +167,8 @@ function estimateBlockHeight(html: string): number {
     return rows * 28 + 16;
   }
   if (isList) return listItems * LINE_HEIGHT_PX + 8;
-  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 6;
-  return lines * LINE_HEIGHT_PX + 2;
+  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 8;
+  return lines * LINE_HEIGHT_PX + 6;
 }
 
 // Parse HTML into block-level elements
@@ -403,6 +403,51 @@ function sanitizePastedHtml(html: string): string {
 
 // ─── SINGLE-PAGE EDITOR ────────────────────────────────────────────────────
 // A stable contenteditable page that preserves caret & avoids overflow duplication
+// Save and restore caret position by plain-text character offset inside a contentEditable root
+function getCaretCharOffset(root: HTMLElement): number | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(root);
+  pre.setEnd(range.startContainer, range.startOffset);
+  return pre.toString().length;
+}
+
+function restoreCaretCharOffset(root: HTMLElement, targetOffset: number): Range | null {
+  const sel = window.getSelection();
+  if (!sel) return null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, targetOffset);
+  let node: Node | null = walker.nextNode();
+  let lastText: Node | null = null;
+  while (node) {
+    lastText = node;
+    const len = node.textContent?.length ?? 0;
+    if (remaining <= len) {
+      const r = document.createRange();
+      r.setStart(node, remaining);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return r;
+    }
+    remaining -= len;
+    node = walker.nextNode();
+  }
+  const r = document.createRange();
+  if (lastText) {
+    r.setStart(lastText, lastText.textContent?.length ?? 0);
+  } else {
+    r.selectNodeContents(root);
+  }
+  r.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(r);
+  return r;
+}
+
 const EditablePageCard = memo(({
   pIdx,
   totalPages,
@@ -451,18 +496,26 @@ const EditablePageCard = memo(({
     }
     const sp = getScrollParent(divRef.current);
     const prevTop = getScrollTop(sp);
+    const caretOffset = isFocusedRef.current ? getCaretCharOffset(divRef.current) : null;
     lastHtmlRef.current = pageHtml;
     divRef.current.innerHTML = pageHtml;
+    divRef.current.scrollTop = 0;
+    if (divRef.current.parentElement) divRef.current.parentElement.scrollTop = 0;
     if (isFocusedRef.current) {
-      const sel = window.getSelection();
-      if (sel) {
-        const r = document.createRange();
-        r.selectNodeContents(divRef.current);
-        r.collapse(false);
-        sel.removeAllRanges();
-        sel.addRange(r);
-        savedRangeRef.current = r.cloneRange();
-      }
+      const restored =
+        caretOffset !== null
+          ? restoreCaretCharOffset(divRef.current, caretOffset)
+          : (() => {
+              const sel = window.getSelection();
+              if (!sel) return null;
+              const r = document.createRange();
+              r.selectNodeContents(divRef.current!);
+              r.collapse(false);
+              sel.removeAllRanges();
+              sel.addRange(r);
+              return r;
+            })();
+      if (restored) savedRangeRef.current = restored.cloneRange();
       setScrollTop(sp, prevTop);
     }
   }, [pageHtml]);
@@ -689,7 +742,7 @@ const EditablePageCard = memo(({
           }
         }
       }}
-      className="document-preview-body text-slate-800 font-normal text-[10pt] leading-[1.4] break-words focus:outline-none focus:ring-2 focus:ring-emerald-500/25 rounded-xl transition-all flex-1 overflow-hidden no-scrollbar scrollbar-none"
+      className="document-preview-body text-slate-800 font-normal text-[10pt] leading-[1.4] break-words focus:outline-none focus:ring-2 focus:ring-emerald-500/25 rounded-xl transition-all flex-1 overflow-y-auto overflow-x-hidden no-scrollbar scrollbar-none"
       style={{ minHeight: "40px" }}
     />
   );
