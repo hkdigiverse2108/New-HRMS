@@ -360,7 +360,7 @@ export function Payslips() {
         "outline-color", "text-decoration-color", "text-shadow", "box-shadow", "-webkit-text-stroke-color",
       ];
       const SNAPSHOT_PROPS = [
-        "display", "box-sizing", "width", "min-width", "max-width",
+        "display", "box-sizing",
         "flex-direction", "justify-content", "align-items", "gap",
         "border-collapse", "table-layout",
         "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing",
@@ -371,19 +371,32 @@ export function Payslips() {
         "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
         ...COLOR_PROPS,
       ];
-      const snapshotSafeStyles = (el: Element, view: Window) => {
-        const cs = view.getComputedStyle(el);
-        const style = (el as HTMLElement).style;
-        if (!style) return;
+      const clone = doc.cloneNode(true) as HTMLElement;
+      // Snapshot computed styles from the LIVE document (where all Tailwind & Poppins styles are already loaded),
+      // before html2canvas clones into an offscreen iframe.
+      const origNodes = [doc, ...Array.from(doc.querySelectorAll("*"))];
+      const cloneNodes = [clone, ...Array.from(clone.querySelectorAll("*"))];
+      origNodes.forEach((origEl, idx) => {
+        const cloneEl = cloneNodes[idx] as HTMLElement | undefined;
+        if (!cloneEl || !cloneEl.style) return;
+        const tag = cloneEl.tagName;
+        if (tag === "COL") {
+          // Keep percentage width on <col> elements instead of computed px/"auto"
+          const cls = cloneEl.getAttribute("class") || "";
+          const m = cls.match(/w-\[(\d+%)\]/);
+          if (m && m[1]) cloneEl.style.setProperty("width", m[1], "important");
+          return;
+        }
+        const cs = window.getComputedStyle(origEl);
         for (const prop of SNAPSHOT_PROPS) {
+          if (prop === "width" && (tag === "TD" || tag === "TH" || tag === "TR" || tag === "TBODY")) continue;
           const v = cs.getPropertyValue(prop);
           if (!v) continue;
           const safe = UNSUPPORTED_COLOR.test(v) ? convertColors(v) : v;
-          style.setProperty(prop, safe, "important");
+          cloneEl.style.setProperty(prop, safe, "important");
         }
-      };
+      });
 
-      const clone = doc.cloneNode(true) as HTMLElement;
       clone.id = "payslip-doc-pdf";
       clone.style.setProperty("width", "733px", "important");
       clone.style.setProperty("max-width", "733px", "important");
@@ -393,11 +406,12 @@ export function Payslips() {
       clone.style.setProperty("overflow", "visible", "important");
       clone.style.setProperty("background", "#ffffff", "important");
 
-      const outerTable = clone.querySelector("table");
-      if (outerTable) {
-        (outerTable as HTMLElement).style.setProperty("min-width", "0", "important");
-        (outerTable as HTMLElement).style.setProperty("width", "100%", "important");
-      }
+      clone.querySelectorAll("table").forEach(tbl => {
+        const s = (tbl as HTMLElement).style;
+        s.setProperty("min-width", "0", "important");
+        s.setProperty("width", "100%", "important");
+        s.setProperty("table-layout", "fixed", "important");
+      });
 
       container = document.createElement("div");
       container.className = "payslip-pdf-capture";
@@ -435,12 +449,8 @@ export function Payslips() {
             scrollY: 0,
             backgroundColor: "#ffffff",
             onclone: (clonedDoc: Document) => {
-              const view = clonedDoc.defaultView || window;
-              clonedDoc
-                .querySelectorAll(".payslip-pdf-capture, .payslip-pdf-capture *")
-                .forEach(el => snapshotSafeStyles(el, view));
               // Strip Tailwind stylesheets (which contain oklch() tokens html2canvas cannot parse)
-              // while keeping the Poppins font stylesheet.
+              // while keeping the Poppins font stylesheet; all visual styles are already snapshotted inline.
               clonedDoc
                 .querySelectorAll('style, link[rel="stylesheet"]:not(#payslip-font)')
                 .forEach(el => el.remove());
