@@ -359,13 +359,27 @@ export function Payslips() {
         "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
         "outline-color", "text-decoration-color", "text-shadow", "box-shadow", "-webkit-text-stroke-color",
       ];
-      const inlineSafeColors = (el: Element, view: Window) => {
+      const SNAPSHOT_PROPS = [
+        "display", "box-sizing", "width", "min-width", "max-width",
+        "flex-direction", "justify-content", "align-items", "gap",
+        "border-collapse", "table-layout",
+        "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing",
+        "text-align", "text-transform", "vertical-align", "white-space",
+        "padding-top", "padding-right", "padding-bottom", "padding-left",
+        "margin-top", "margin-right", "margin-bottom", "margin-left",
+        "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+        "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+        ...COLOR_PROPS,
+      ];
+      const snapshotSafeStyles = (el: Element, view: Window) => {
         const cs = view.getComputedStyle(el);
         const style = (el as HTMLElement).style;
         if (!style) return;
-        for (const prop of COLOR_PROPS) {
+        for (const prop of SNAPSHOT_PROPS) {
           const v = cs.getPropertyValue(prop);
-          if (v && UNSUPPORTED_COLOR.test(v)) style.setProperty(prop, convertColors(v), "important");
+          if (!v) continue;
+          const safe = UNSUPPORTED_COLOR.test(v) ? convertColors(v) : v;
+          style.setProperty(prop, safe, "important");
         }
       };
 
@@ -422,11 +436,17 @@ export function Payslips() {
             backgroundColor: "#ffffff",
             onclone: (clonedDoc: Document) => {
               const view = clonedDoc.defaultView || window;
-              clonedDoc.documentElement.style.setProperty("background", "#ffffff", "important");
-              clonedDoc.body.style.setProperty("background", "#ffffff", "important");
               clonedDoc
                 .querySelectorAll(".payslip-pdf-capture, .payslip-pdf-capture *")
-                .forEach(el => inlineSafeColors(el, view));
+                .forEach(el => snapshotSafeStyles(el, view));
+              // Strip Tailwind stylesheets (which contain oklch() tokens html2canvas cannot parse)
+              // while keeping the Poppins font stylesheet.
+              clonedDoc
+                .querySelectorAll('style, link[rel="stylesheet"]:not(#payslip-font)')
+                .forEach(el => el.remove());
+              clonedDoc.documentElement.style.setProperty("background", "#ffffff", "important");
+              clonedDoc.body.style.setProperty("background", "#ffffff", "important");
+              clonedDoc.body.style.setProperty("margin", "0", "important");
             },
           },
           jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
