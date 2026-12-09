@@ -1,9 +1,71 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { FileText, Plus, Trash2, Edit2, Copy, Check, Save, Download, Search, Sparkles, X, BookOpen, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+
+const ReactQuill = lazy<React.ComponentType<any>>(async () => {
+  if (typeof window === "undefined") {
+    return { default: () => null };
+  }
+  try {
+    await import("react-quill-new/dist/quill.snow.css");
+    const mod = await import("react-quill-new");
+    return { default: mod.default };
+  } catch {
+    return { default: () => null };
+  }
+});
+
+const DOCS_QUILL_MODULES = {
+  toolbar: [
+    [{ header: [1, 2, 3, false] }],
+    ["bold", "italic", "underline", "strike"],
+    [{ color: [] }, { background: [] }],
+    [{ list: "ordered" }, { list: "bullet" }, { list: "check" }],
+    [{ indent: "-1" }, { indent: "+1" }],
+    [{ align: [] }],
+    ["blockquote", "code-block", "link"],
+    ["clean"],
+  ],
+};
+
+function toEditorHtml(raw: string): string {
+  if (!raw) return "";
+  if (/<(p|div|h[1-6]|ul|ol|li|strong|em|u|span|br|blockquote|pre)\b/i.test(raw)) {
+    return raw;
+  }
+  return raw
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const escaped = line
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+      if (!escaped.trim()) return "<p><br></p>";
+      if (escaped.startsWith("## ")) return `<h2>${escaped.slice(3)}</h2>`;
+      if (escaped.startsWith("# ")) return `<h1>${escaped.slice(2)}</h1>`;
+      return `<p>${escaped}</p>`;
+    })
+    .join("");
+}
+
+function htmlToPlainText(html: string): string {
+  if (!html) return "";
+  if (!/<[a-z][\s\S]*>/i.test(html)) return html;
+  return html
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|pre|tr)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 export interface DocPage {
   id: string;
@@ -109,7 +171,7 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
     const newPage: DocPage = {
       id: newId,
       title: newPageTitle,
-      content: `## ${newPageTitle}\nPaste ChatGPT content, brand guidelines, or notes here...`,
+      content: `<h2>${newPageTitle}</h2><p>Paste ChatGPT content, brand guidelines, or notes here...</p>`,
       updated_at: new Date().toISOString(),
       updated_by: "You",
     };
@@ -144,9 +206,14 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
     setEditingTitleId(null);
   };
 
+  const activePlainText = useMemo(
+    () => htmlToPlainText(activePage?.content || ""),
+    [activePage?.content]
+  );
+
   const handleCopyContent = () => {
     if (!activePage) return;
-    navigator.clipboard.writeText(activePage.content);
+    navigator.clipboard.writeText(activePlainText);
     setCopied(true);
     toast.success("Content copied to clipboard!");
     setTimeout(() => setCopied(false), 2000);
@@ -154,11 +221,11 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
 
   const handleDownloadDoc = () => {
     if (!activePage) return;
-    const blob = new Blob([activePage.content], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([activePlainText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${activePage.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`;
+    a.download = `${activePage.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -343,9 +410,9 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                         {activePage.title}
                       </h3>
                       <p className="text-[10px] text-muted-foreground flex items-center gap-2 mt-0.5">
-                        <span>{activePage.content.length} characters</span>
+                        <span>{activePlainText.length} characters</span>
                         <span>•</span>
-                        <span>{activePage.content.trim().split(/\s+/).filter(Boolean).length} words</span>
+                        <span>{activePlainText.trim().split(/\s+/).filter(Boolean).length} words</span>
                         {activePage.updated_at && (
                           <>
                             <span>•</span>
@@ -378,14 +445,60 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Main Large Text Area (ChatGPT Ctrl+C / Ctrl+V Friendly) */}
-                  <div className="flex-1 p-4 sm:p-6 overflow-hidden flex flex-col">
-                    <textarea
-                      value={activePage.content}
-                      onChange={(e) => handleContentChange(e.target.value)}
-                      placeholder="Write or paste your ChatGPT output, USP, competitor research, target audience, brand hooks here (Ctrl+V)..."
-                      className="w-full flex-1 resize-none bg-transparent font-sans text-xs sm:text-sm text-foreground leading-relaxed p-2 focus:outline-none border-0 rounded-xl selection:bg-primary/20 placeholder:text-muted-foreground/60"
-                    />
+                  {/* Rich Text Editor (Bold, Italic, Underline, Colors, Bullet Lists, Alignment, etc.) */}
+                  <div className="flex-1 overflow-hidden flex flex-col project-docs-quill">
+                    <style>{`
+                      .project-docs-quill .quill {
+                        display: flex;
+                        flex-direction: column;
+                        height: 100%;
+                        min-height: 0;
+                      }
+                      .project-docs-quill .ql-toolbar.ql-snow {
+                        border: none !important;
+                        border-bottom: 1px solid hsl(var(--border) / 0.5) !important;
+                        padding: 8px 16px !important;
+                        background: hsl(var(--muted) / 0.15);
+                        flex-shrink: 0;
+                      }
+                      .project-docs-quill .ql-container.ql-snow {
+                        border: none !important;
+                        flex: 1;
+                        overflow-y: auto;
+                        font-size: 14px;
+                      }
+                      .project-docs-quill .ql-editor {
+                        padding: 20px 24px !important;
+                        min-height: 100%;
+                        line-height: 1.65;
+                      }
+                      .project-docs-quill .ql-editor ul {
+                        list-style-type: disc !important;
+                        padding-left: 1.5rem !important;
+                      }
+                      .project-docs-quill .ql-editor ol {
+                        list-style-type: decimal !important;
+                        padding-left: 1.5rem !important;
+                      }
+                    `}</style>
+                    <Suspense
+                      fallback={
+                        <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                          <span>Loading rich text editor...</span>
+                        </div>
+                      }
+                    >
+                      <ReactQuill
+                        key={activePage.id}
+                        theme="snow"
+                        value={toEditorHtml(activePage.content)}
+                        onChange={(html: string) => handleContentChange(html)}
+                        modules={DOCS_QUILL_MODULES}
+                        placeholder="Write or paste your ChatGPT output, USP, competitor research, target audience, brand hooks here..."
+                        className="h-full flex flex-col"
+                      />
+                    </Suspense>
                   </div>
 
                   {/* Quick Info Footer */}
