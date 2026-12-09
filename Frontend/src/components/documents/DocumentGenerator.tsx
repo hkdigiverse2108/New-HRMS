@@ -46,13 +46,13 @@ const DEFAULT_LETTERHEAD: LetterheadConfig = {
 };
 
 // ─── A4 PAGINATION CONSTANTS & HELPERS ─────────────────────────────────────
-const A4_PAGE1_CONTENT_PX = 955;
-const A4_PAGE_N_CONTENT_PX = 955;
-const LINE_HEIGHT_PX = 18.6;
+const A4_PAGE1_CONTENT_PX = 815;
+const A4_PAGE_N_CONTENT_PX = 825;
+const LINE_HEIGHT_PX = 20.5;
 
 function estimateBlockHeight(html: string): number {
   const text = html.replace(/<[^>]*>/g, "");
-  const lines = Math.max(1, Math.ceil(text.length / 96));
+  const lines = Math.max(1, Math.ceil(text.length / 80));
   const isTable = html.includes("<table");
   const isHeading = /<h[1-3]/i.test(html);
   const isList = /<[uo]l/i.test(html);
@@ -62,9 +62,9 @@ function estimateBlockHeight(html: string): number {
     const rows = (html.match(/<tr/gi) || []).length || 1;
     return rows * 28 + 16;
   }
-  if (isList) return listItems * LINE_HEIGHT_PX + 8;
-  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 6;
-  return lines * LINE_HEIGHT_PX + 2;
+  if (isList) return listItems * LINE_HEIGHT_PX + 10;
+  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 10;
+  return lines * LINE_HEIGHT_PX + 8;
 }
 
 function hasVisibleContent(html: string): boolean {
@@ -780,18 +780,38 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
 
     const waitForImages = (root: HTMLElement) =>
       Promise.all(
-        Array.from(root.querySelectorAll("img")).map(
-          (img) =>
-            new Promise((resolve) => {
-              if (img.complete && img.naturalHeight !== 0) {
-                resolve(true);
-              } else {
-                img.onload = () => resolve(true);
-                img.onerror = () => resolve(true);
-                setTimeout(() => resolve(true), 1500);
+        Array.from(root.querySelectorAll("img")).map(async (img) => {
+          const src = img.getAttribute("src") || "";
+          if (src && !src.startsWith("data:") && !src.startsWith("blob:")) {
+            try {
+              const resp = await fetch(src, { mode: "cors", cache: "no-store" });
+              if (resp.ok) {
+                const blob = await resp.blob();
+                const dataUrl = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () => resolve(String(reader.result || ""));
+                  reader.onerror = () => reject(new Error("read error"));
+                  reader.readAsDataURL(blob);
+                });
+                if (dataUrl) {
+                  img.removeAttribute("crossorigin");
+                  img.src = dataUrl;
+                }
               }
-            })
-        )
+            } catch {
+              // Fall back to existing src if fetch is blocked
+            }
+          }
+          await new Promise((resolve) => {
+            if (img.complete && img.naturalHeight !== 0) {
+              resolve(true);
+            } else {
+              img.onload = () => resolve(true);
+              img.onerror = () => resolve(true);
+              setTimeout(() => resolve(true), 1500);
+            }
+          });
+        })
       );
 
     try {
@@ -995,16 +1015,24 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         .document-preview-body {
           font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
           font-size: 10pt !important;
-          line-height: 1.4 !important;
+          line-height: 1.48 !important;
           color: #1e293b !important;
-          padding: 0.75rem 1rem !important;
+          padding: 0.5rem 0.5rem !important;
+          text-align: left !important;
         }
         .document-preview-body p {
-          margin-top: 0.2rem !important;
-          margin-bottom: 0.35rem !important;
-          line-height: 1.4 !important;
+          margin-top: 0 !important;
+          margin-bottom: 0.48rem !important;
+          line-height: 1.48 !important;
           font-size: 10pt !important;
           color: #1e293b !important;
+        }
+        .document-preview-body > p:first-child strong:only-child {
+          display: block !important;
+          font-size: 12.5pt !important;
+          letter-spacing: 0.03em !important;
+          color: #0f172a !important;
+          margin-bottom: 0.35rem !important;
         }
         .document-preview-body p:empty {
           margin-bottom: 0.15rem !important;
@@ -1082,7 +1110,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         }
         .a4-editable-area {
           flex: 1;
-          padding: 0.75rem 2rem 1.5rem 2rem;
+          padding: 0.85rem 2.4rem 1.5rem 2.4rem;
           overflow: hidden !important;
           display: flex;
           flex-direction: column;
