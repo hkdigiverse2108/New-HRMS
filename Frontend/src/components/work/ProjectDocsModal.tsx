@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 
+const DOCS_FONT_SIZES = ["10px", "12px", "14px", "16px", "18px", "20px", "24px", "28px", "32px", "36px"];
+
 const ReactQuill = lazy<React.ComponentType<any>>(async () => {
   if (typeof window === "undefined") {
     return { default: () => null };
@@ -12,6 +14,14 @@ const ReactQuill = lazy<React.ComponentType<any>>(async () => {
   try {
     await import("react-quill-new/dist/quill.snow.css");
     const mod = await import("react-quill-new");
+    const QuillInstance: any = mod.Quill || (mod.default as any)?.Quill;
+    if (QuillInstance?.import) {
+      const SizeStyle = QuillInstance.import("attributors/style/size");
+      if (SizeStyle) {
+        SizeStyle.whitelist = DOCS_FONT_SIZES;
+        QuillInstance.register(SizeStyle, true);
+      }
+    }
     return { default: mod.default };
   } catch {
     return { default: () => null };
@@ -21,6 +31,7 @@ const ReactQuill = lazy<React.ComponentType<any>>(async () => {
 const DOCS_QUILL_MODULES = {
   toolbar: [
     [{ header: [1, 2, 3, false] }],
+    [{ size: [false, ...DOCS_FONT_SIZES] }],
     ["bold", "italic", "underline", "strike"],
     [{ color: [] }, { background: [] }],
     [{ list: "ordered" }, { list: "bullet" }, { list: "check" }],
@@ -156,7 +167,10 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
     if (!projectId) return;
     try {
       setIsSaving(true);
-      await api.put(`/projects/${projectId}/docs`, { pages });
+      const res = await api.put<{ status: string; data?: DocPage[] }>(`/projects/${projectId}/docs`, { pages });
+      if (res?.data && Array.isArray(res.data)) {
+        setPages(res.data);
+      }
       toast.success("Document saved successfully!");
     } catch (err: any) {
       toast.error(err?.message || "Failed to save document");
@@ -479,6 +493,22 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                       .project-docs-quill .ql-editor ol {
                         list-style-type: decimal !important;
                         padding-left: 1.5rem !important;
+                      }
+                      .project-docs-quill .ql-snow .ql-picker.ql-size {
+                        width: 72px;
+                      }
+                      .project-docs-quill .ql-snow .ql-picker.ql-size .ql-picker-label::before,
+                      .project-docs-quill .ql-snow .ql-picker.ql-size .ql-picker-item::before {
+                        content: "14px" !important;
+                      }
+                      .project-docs-quill .ql-snow .ql-picker.ql-size .ql-picker-label[data-value]::before,
+                      .project-docs-quill .ql-snow .ql-picker.ql-size .ql-picker-item[data-value]::before {
+                        content: attr(data-value) !important;
+                      }
+                      .project-docs-quill .ql-snow .ql-picker-options {
+                        max-height: 220px;
+                        overflow-y: auto;
+                        z-index: 50;
                       }
                     `}</style>
                     <Suspense
