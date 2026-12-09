@@ -42,12 +42,50 @@ const DOCS_QUILL_MODULES = {
   ],
 };
 
+function linkifyHtml(html: string): string {
+  if (!html || !/https?:\/\//i.test(html)) return html;
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
+  const root = doc.body.firstElementChild;
+  if (!root) return html;
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let n: Node | null = walker.nextNode();
+  while (n) {
+    if (!n.parentElement?.closest("a, pre, code") && /https?:\/\/[^\s<>"']+/i.test(n.nodeValue || "")) {
+      textNodes.push(n as Text);
+    }
+    n = walker.nextNode();
+  }
+  const urlRe = /(https?:\/\/[^\s<>"']+)/gi;
+  for (const tNode of textNodes) {
+    const val = tNode.nodeValue || "";
+    const parts = val.split(urlRe);
+    if (parts.length <= 1) continue;
+    const frag = doc.createDocumentFragment();
+    parts.forEach((part, idx) => {
+      if (idx % 2 === 1) {
+        const a = doc.createElement("a");
+        a.href = part;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = part;
+        frag.appendChild(a);
+      } else if (part) {
+        frag.appendChild(doc.createTextNode(part));
+      }
+    });
+    tNode.parentNode?.replaceChild(frag, tNode);
+  }
+  return root.innerHTML;
+}
+
 function toEditorHtml(raw: string): string {
   if (!raw) return "";
-  if (/<(p|div|h[1-6]|ul|ol|li|strong|em|u|span|br|blockquote|pre)\b/i.test(raw)) {
-    return raw;
+  if (/<(p|div|h[1-6]|ul|ol|li|strong|em|u|span|br|blockquote|pre|a)\b/i.test(raw)) {
+    return typeof window !== "undefined" ? linkifyHtml(raw) : raw;
   }
-  return raw
+  const html = raw
     .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => {
@@ -61,6 +99,7 @@ function toEditorHtml(raw: string): string {
       return `<p>${escaped}</p>`;
     })
     .join("");
+  return typeof window !== "undefined" ? linkifyHtml(html) : html;
 }
 
 function htmlToPlainText(html: string): string {
@@ -86,12 +125,19 @@ export interface DocPage {
   updated_by?: string | null;
 }
 
+export interface DocProjectOption {
+  id: string;
+  name: string;
+  label?: string;
+}
+
 interface ProjectDocsModalProps {
   isOpen: boolean;
   onClose: () => void;
   projectId: string;
   projectName: string;
   clientName?: string | undefined;
+  projectOptions?: DocProjectOption[];
 }
 
 export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
@@ -100,12 +146,15 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
   projectId,
   projectName,
   clientName,
+  projectOptions,
 }) => {
+  const [currentProjectId, setCurrentProjectId] = useState<string>(projectId);
   const [pages, setPages] = useState<DocPage[]>([]);
   const [activePageId, setActivePageId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
@@ -121,19 +170,30 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
     pageTitle: "",
   });
 
+  // Sync currentProjectId when modal opens or external projectId changes
+  useEffect(() => {
+    if (isOpen && projectId) {
+      setCurrentProjectId(projectId);
+    }
+  }, [isOpen, projectId]);
+
+  const activeProjectOption = useMemo(() => {
+    return projectOptions?.find((o) => o.id === currentProjectId) || null;
+  }, [projectOptions, currentProjectId]);
+
+  const activeProjectName = activeProjectOption?.name || projectName;
+
   // Load project docs from backend
   useEffect(() => {
-    if (!isOpen || !projectId) return;
+    if (!isOpen || !currentProjectId) return;
     let alive = true;
     (async () => {
       try {
         setIsLoading(true);
-        const res = await api.get<{ status: string; data: DocPage[] }>(`/projects/${projectId}/docs`);
+        const res = await api.get<{ status: string; data: DocPage[] }>(`/projects/${currentProjectId}/docs`);
         if (alive && res?.data && Array.isArray(res.data)) {
           setPages(res.data);
-          if (res.data.length > 0) {
-            if (res.data[0]?.id) setActivePageId(res.data[0].id);
-          }
+          setActivePageId(res.data[0]?.id || "");
         }
       } catch (err: any) {
         toast.error("Failed to load project documentation");
@@ -142,7 +202,7 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
       }
     })();
     return () => { alive = false; };
-  }, [isOpen, projectId]);
+  }, [isOpen, currentProjectId]);
 
   const activePage = useMemo(() => {
     return pages.find((p) => p.id === activePageId) || pages[0] || null;
@@ -164,10 +224,10 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
   };
 
   const handleSaveDocs = async () => {
-    if (!projectId) return;
+    if (!currentProjectId) return;
     try {
       setIsSaving(true);
-      const res = await api.put<{ status: string; data?: DocPage[] }>(`/projects/${projectId}/docs`, { pages });
+      const res = await api.put<{ status: string; data?: DocPage[] }>(`/projects/${currentProjectId}/docs`, { pages });
       if (res?.data && Array.isArray(res.data)) {
         setPages(res.data);
       }
@@ -233,18 +293,121 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleDownloadDoc = () => {
-    if (!activePage) return;
-    const blob = new Blob([activePlainText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activePage.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast.success("Document downloaded!");
+  const handleDownloadDoc = async () => {
+    if (!activePage || isDownloading) return;
+    const editorEl = document.querySelector<HTMLElement>(".project-docs-quill .ql-editor");
+    if (!editorEl) return;
+    setIsDownloading(true);
+    let container: HTMLDivElement | null = null;
+    try {
+      const colorCanvas = document.createElement("canvas");
+      colorCanvas.width = colorCanvas.height = 1;
+      const colorCtx = colorCanvas.getContext("2d", { willReadFrequently: true });
+      const colorCache = new Map<string, string>();
+      const toRgba = (cssColor: string) => {
+        const cached = colorCache.get(cssColor);
+        if (cached) return cached;
+        let out = "rgba(0, 0, 0, 0)";
+        if (colorCtx) {
+          colorCtx.clearRect(0, 0, 1, 1);
+          colorCtx.fillStyle = "rgba(0, 0, 0, 0)";
+          colorCtx.fillStyle = cssColor;
+          colorCtx.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = colorCtx.getImageData(0, 0, 1, 1).data;
+          out = `rgba(${r}, ${g}, ${b}, ${+(a / 255).toFixed(3)})`;
+        }
+        colorCache.set(cssColor, out);
+        return out;
+      };
+      const UNSUPPORTED_COLOR = /\b(oklch|oklab|lch|lab|color-mix|color)\(/i;
+      const convertColors = (value: string) => {
+        let result = "";
+        let i = 0;
+        const re = /\b(oklch|oklab|lch|lab|color-mix|color)\(/gi;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(value))) {
+          let depth = 0;
+          let end = m.index + m[0].length - 1;
+          for (; end < value.length; end++) {
+            if (value[end] === "(") depth++;
+            else if (value[end] === ")" && --depth === 0) break;
+          }
+          result += value.slice(i, m.index) + toRgba(value.slice(m.index, end + 1));
+          i = end + 1;
+          re.lastIndex = i;
+        }
+        return result + value.slice(i);
+      };
+      const SNAPSHOT_PROPS = [
+        "display", "font-family", "font-size", "font-weight", "font-style", "line-height",
+        "text-align", "text-decoration", "list-style-type", "padding-top", "padding-right",
+        "padding-bottom", "padding-left", "margin-top", "margin-bottom", "color",
+        "background-color", "border-left-width", "border-left-style", "border-left-color",
+      ];
+
+      const clone = editorEl.cloneNode(true) as HTMLElement;
+      const origNodes = [editorEl, ...Array.from(editorEl.querySelectorAll("*"))];
+      const cloneNodes = [clone, ...Array.from(clone.querySelectorAll("*"))];
+      origNodes.forEach((origEl, idx) => {
+        const cloneEl = cloneNodes[idx] as HTMLElement | undefined;
+        if (!cloneEl || !cloneEl.style) return;
+        const cs = window.getComputedStyle(origEl);
+        for (const prop of SNAPSHOT_PROPS) {
+          const v = cs.getPropertyValue(prop);
+          if (!v) continue;
+          const safe = UNSUPPORTED_COLOR.test(v) ? convertColors(v) : v;
+          cloneEl.style.setProperty(prop, safe, "important");
+        }
+      });
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "docs-pdf-capture";
+      wrapper.style.cssText = "width:730px;background:#ffffff;color:#0f172a;padding:10px 14px;font-family:ui-sans-serif,system-ui,sans-serif;";
+      const headerEl = document.createElement("div");
+      headerEl.style.cssText = "border-bottom:2px solid #e2e8f0;padding-bottom:10px;margin-bottom:16px;";
+      headerEl.innerHTML = `<div style="font-size:20px;font-weight:800;color:#0f172a;">${activePage.title}</div><div style="font-size:11px;color:#64748b;margin-top:4px;">${activeProjectName}</div>`;
+      clone.style.setProperty("padding", "0", "important");
+      clone.style.setProperty("background", "#ffffff", "important");
+      wrapper.appendChild(headerEl);
+      wrapper.appendChild(clone);
+
+      container = document.createElement("div");
+      container.style.cssText = "position:fixed;left:-10000px;top:0;width:730px;background:#ffffff;z-index:-1;";
+      container.appendChild(wrapper);
+      document.body.appendChild(container);
+
+      const html2pdfModule: any = await import("html2pdf.js");
+      const html2pdf = html2pdfModule.default || html2pdfModule;
+      const fileName = `${activePage.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+
+      await html2pdf()
+        .set({
+          margin: [10, 10, 10, 10],
+          filename: fileName,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            backgroundColor: "#ffffff",
+            onclone: (clonedDoc: Document) => {
+              clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach(el => el.remove());
+              clonedDoc.documentElement.style.setProperty("background", "#ffffff", "important");
+              clonedDoc.body.style.setProperty("background", "#ffffff", "important");
+            },
+          },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        })
+        .from(wrapper)
+        .save();
+      toast.success("PDF downloaded!");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to download PDF");
+    } finally {
+      if (container && container.parentNode) container.parentNode.removeChild(container);
+      document.querySelectorAll(".html2pdf__container, .html2pdf__overlay").forEach(el => el.remove());
+      setIsDownloading(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -276,8 +439,35 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground truncate">
-                  {projectName} {clientName ? `• ${clientName}` : ""} • USP, guidelines & strategy repository
+                  {activeProjectName} {clientName ? `• ${clientName}` : ""} • USP, guidelines & strategy repository
                 </p>
+                {projectOptions && projectOptions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {projectOptions.map((opt) => {
+                      const isSel = opt.id === currentProjectId;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            if (opt.id !== currentProjectId) {
+                              setEditingTitleId(null);
+                              setCurrentProjectId(opt.id);
+                            }
+                          }}
+                          className={cn(
+                            "px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border",
+                            isSel
+                              ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                              : "bg-background text-foreground/80 border-border/70 hover:bg-muted"
+                          )}
+                        >
+                          {opt.label || opt.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -450,17 +640,62 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                       <button
                         type="button"
                         onClick={handleDownloadDoc}
-                        className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-border/60 hover:bg-muted text-foreground transition flex items-center gap-1.5 cursor-pointer"
-                        title="Download as Markdown"
+                        disabled={isDownloading}
+                        className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-border/60 hover:bg-muted text-foreground transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        title="Download formatted PDF"
                       >
-                        <Download className="w-3.5 h-3.5 text-muted-foreground" />
-                        <span>Download</span>
+                        {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <Download className="w-3.5 h-3.5 text-muted-foreground" />}
+                        <span>{isDownloading ? "Downloading..." : "Download"}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Rich Text Editor (Bold, Italic, Underline, Colors, Bullet Lists, Alignment, etc.) */}
-                  <div className="flex-1 overflow-hidden flex flex-col project-docs-quill">
+                  {/* Rich Text Editor (Bold, Italic, Underline, Colors, Bullet Lists, Alignment, Clickable Links, etc.) */}
+                  <div
+                    className="flex-1 overflow-hidden flex flex-col project-docs-quill"
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      const anchor = target?.closest("a") as HTMLAnchorElement | null;
+                      if (anchor && anchor.href && /^https?:\/\//i.test(anchor.href)) {
+                        window.open(anchor.href, "_blank", "noopener,noreferrer");
+                        return;
+                      }
+                      // If user clicked directly on a plain-text https:// URL, linkify & open in new tab
+                      if (target?.closest(".ql-editor") && typeof window !== "undefined") {
+                        const sel = window.getSelection();
+                        const node = sel?.anchorNode;
+                        if (node && node.nodeType === Node.TEXT_NODE) {
+                          const txt = node.nodeValue || "";
+                          const offset = sel?.anchorOffset ?? 0;
+                          const urlRe = /https?:\/\/[^\s<>"']+/gi;
+                          let m: RegExpExecArray | null;
+                          while ((m = urlRe.exec(txt))) {
+                            if (offset >= m.index && offset <= m.index + m[0].length) {
+                              window.open(m[0], "_blank", "noopener,noreferrer");
+                              break;
+                            }
+                          }
+                        }
+                      }
+                    }}
+                    onPaste={() => {
+                      setTimeout(() => {
+                        if (!activePage) return;
+                        const linked = linkifyHtml(activePage.content);
+                        if (linked !== activePage.content) {
+                          handleContentChange(linked);
+                        }
+                      }, 50);
+                    }}
+                    onKeyUp={(e) => {
+                      if ((e.key === " " || e.key === "Enter") && activePage) {
+                        const linked = linkifyHtml(activePage.content);
+                        if (linked !== activePage.content) {
+                          handleContentChange(linked);
+                        }
+                      }
+                    }}
+                  >
                     <style>{`
                       .project-docs-quill .quill {
                         display: flex;
@@ -493,6 +728,18 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                       .project-docs-quill .ql-editor ol {
                         list-style-type: decimal !important;
                         padding-left: 1.5rem !important;
+                      }
+                      .project-docs-quill .ql-editor a {
+                        color: #2563eb !important;
+                        text-decoration: underline !important;
+                        font-weight: 500;
+                        background-color: rgba(37, 99, 235, 0.08);
+                        padding: 0 3px;
+                        border-radius: 3px;
+                        cursor: pointer !important;
+                      }
+                      .project-docs-quill .ql-editor a:hover {
+                        background-color: rgba(37, 99, 235, 0.16);
                       }
                       .project-docs-quill .ql-snow .ql-picker.ql-size {
                         width: 72px;
@@ -538,7 +785,7 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                       <span>Formatted for instant copy-pasting to ChatGPT or ad copies</span>
                     </div>
                     <div className="font-semibold text-foreground">
-                      Project: <span className="text-primary">{projectName}</span>
+                      Project: <span className="text-primary">{activeProjectName}</span>
                     </div>
                   </div>
                 </>

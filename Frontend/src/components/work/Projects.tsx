@@ -2172,6 +2172,29 @@ export function Projects({ isNew }: { isNew?: boolean }) {
   const [projectSubTab, setProjectSubTab] = useState<"workspace" | "logs">("workspace");
   const [isProjectDocsOpen, setIsProjectDocsOpen] = useState(false);
   const [selectedDocProject, setSelectedDocProject] = useState<any>(null);
+  const [docProjectOptions, setDocProjectOptions] = useState<Array<{ id: string; name: string; label: string }>>([]);
+
+  const buildDocProjectOptions = useCallback((projs: any[]) => {
+    const valid = (projs || []).filter((p) => p && p.id);
+    const seenIds = new Set<string>();
+    const unique = valid.filter((p) => {
+      if (seenIds.has(p.id)) return false;
+      seenIds.add(p.id);
+      return true;
+    });
+    return unique.map((p) => {
+      const cat = String(p.category || "").trim();
+      const lowerName = String(p.name || "").toLowerCase();
+      const label =
+        cat ||
+        (lowerName.includes("creative")
+          ? "Creative"
+          : lowerName.includes("digital marketing")
+          ? "Digital Marketing"
+          : p.name || "Project");
+      return { id: p.id, name: p.name || label, label };
+    });
+  }, []);
   const [isBulkAdd, setIsBulkAdd] = useState(false);
   const [bulkStatsEntries, setBulkStatsEntries] = useState<{ [campaignName: string]: { reach: string, impressions: string, leads: string, followers: string, revenue: string, spend: string } }>({});
 
@@ -7449,10 +7472,12 @@ export function Projects({ isNew }: { isNew?: boolean }) {
           onClose={() => {
             setIsProjectDocsOpen(false);
             setSelectedDocProject(null);
+            setDocProjectOptions([]);
           }}
           projectId={selectedDocProject?.id || ""}
           projectName={selectedDocProject?.name || ""}
           clientName={clients.find(c => c.id === selectedDocProject?.clientId)?.name}
+          projectOptions={docProjectOptions}
         />
       </>
     );
@@ -7599,6 +7624,10 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                 <button
                   type="button"
                   onClick={() => {
+                    const siblingProjs = project.clientId
+                      ? projects.filter((p) => p.clientId === project.clientId)
+                      : [project];
+                    setDocProjectOptions(buildDocProjectOptions(siblingProjs.length > 0 ? siblingProjs : [project]));
                     setSelectedDocProject(project);
                     setIsProjectDocsOpen(true);
                   }}
@@ -16637,6 +16666,8 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        const projs = group.subProjects && group.subProjects.length > 0 ? group.subProjects : [group.primaryProject];
+                        setDocProjectOptions(buildDocProjectOptions(projs));
                         setSelectedDocProject(group.primaryProject);
                         setIsProjectDocsOpen(true);
                       }}
