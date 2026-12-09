@@ -19,6 +19,7 @@ interface EmployeeItem {
   phone?: string;
   address?: string;
   workLocation?: string;
+  reportingManager?: string;
 }
 
 interface TemplateItem {
@@ -273,6 +274,18 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
           !e.is_deleted && 
           e.work_details?.status !== "Inactive"
         );
+        const empNameById = new Map<string, string>();
+        activeEmps.forEach((e: any) => {
+          const p = e.personal_info || {};
+          const fullName = [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(" ")
+            || [e.first_name, e.last_name].filter(Boolean).join(" ")
+            || e.name
+            || p.email_address
+            || e.email
+            || "";
+          const idKey = String(e._id || e.id || e.employee_id || "");
+          if (idKey && fullName) empNameById.set(idKey, fullName);
+        });
         const mappedEmps: EmployeeItem[] = activeEmps.map((e: any) => {
           const p = e.personal_info || {};
           const w = e.work_details || {};
@@ -286,6 +299,8 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
             || "Unnamed Employee";
 
           const roleName = w.designation || e.designation || w.system_role || e.role || "Employee";
+          const rawReportsTo = String(w.reports_to || e.reports_to || "").trim();
+          const reportingManagerName = rawReportsTo ? (empNameById.get(rawReportsTo) || rawReportsTo) : "";
 
           return {
             id: String(e._id || e.id || e.employee_id),
@@ -299,6 +314,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
             phone: p.phone_number || e.phone || "",
             address: p.current_address || p.permanent_address || e.address || "",
             workLocation: w.work_location || e.work_location || "Head Office",
+            reportingManager: reportingManagerName,
           };
         });
         setEmployees(mappedEmps);
@@ -380,6 +396,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
       if (["phone", "phonenumber", "mobile"].includes(norm)) return selectedEmp.phone || "";
       if (["address", "currentaddress", "permanentaddress"].includes(norm)) return selectedEmp.address || "";
       if (["worklocation", "location", "office"].includes(norm)) return selectedEmp.workLocation || "Head Office";
+      if (["reportingmanager", "reportsto", "manager", "managername"].includes(norm)) return selectedEmp.reportingManager || "";
       if (["signature", "employeesignature", "emp_signature", "signatorysignature", "signatory_signature"].includes(norm)) {
         const sig = (selectedEmp as any).signature || (selectedEmp as any).signature_url || (typeof window !== "undefined" ? localStorage.getItem(`user_signature_${selectedEmp.id}`) : "") || "";
         if (sig) {
@@ -428,6 +445,8 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
           nextVars[key] = selectedEmp.address || "";
         } else if (["worklocation", "location", "office"].includes(norm)) {
           nextVars[key] = selectedEmp.workLocation || "Head Office";
+        } else if (["reportingmanager", "reportsto", "manager", "managername"].includes(norm)) {
+          nextVars[key] = selectedEmp.reportingManager || "";
         }
       }
 

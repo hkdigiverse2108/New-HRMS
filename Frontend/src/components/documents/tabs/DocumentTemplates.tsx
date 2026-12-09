@@ -92,6 +92,7 @@ const AVAILABLE_VARIABLES = [
   { label: "Internship Type", value: "{{internshipType}}" },
   { label: "Monthly Stipend", value: "{{monthlyStipend}}" },
   { label: "Performance Rating", value: "{{performanceRating}}" },
+  { label: "Reporting Manager", value: "{{reporting_manager}}" },
 ];
 
 const SAMPLE_PREVIEW_VARS: Record<string, string> = {
@@ -135,6 +136,8 @@ const SAMPLE_PREVIEW_VARS: Record<string, string> = {
   courtJurisdictionCity: "Surat",
   signatoryName: "Harikrushn Patel",
   signatoryTitle: "Managing Director",
+  reporting_manager: "Harikrushn Patel",
+  reportingManager: "Harikrushn Patel",
   company_name: "HariKrushn DigiVerse LLP",
   companyName: "HariKrushn DigiVerse LLP",
 };
@@ -273,6 +276,121 @@ function distributeBlocksToPages(blocks: string[]): string[] {
   return distributeBlocksToPagesWithRanges(blocks).pages;
 }
 
+// Count & replace plain-text occurrences across blocks (skipping existing [data-var] pills)
+function countTextInBlocks(blocks: string[], searchText: string): number {
+  if (!searchText) return 0;
+  let total = 0;
+  const parser = new DOMParser();
+  for (const block of blocks) {
+    const d = parser.parseFromString(`<div>${block}</div>`, "text/html");
+    const root = d.body.firstElementChild;
+    if (!root) continue;
+    const walker = d.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null = walker.nextNode();
+    while (node) {
+      if (!node.parentElement?.closest("[data-var]")) {
+        const val = node.nodeValue || "";
+        let idx = val.indexOf(searchText);
+        while (idx !== -1) {
+          total++;
+          idx = val.indexOf(searchText, idx + searchText.length);
+        }
+      }
+      node = walker.nextNode();
+    }
+  }
+  return total;
+}
+
+function replaceTextInBlocksWithPill(
+  blocks: string[],
+  searchText: string,
+  pillHtml: string
+): { updatedBlocks: string[]; replacedCount: number } {
+  if (!searchText) return { updatedBlocks: blocks, replacedCount: 0 };
+  let replacedCount = 0;
+  const parser = new DOMParser();
+  const updatedBlocks = blocks.map((block) => {
+    const d = parser.parseFromString(`<div>${block}</div>`, "text/html");
+    const root = d.body.firstElementChild;
+    if (!root) return block;
+    const textNodes: Text[] = [];
+    const walker = d.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n: Node | null = walker.nextNode();
+    while (n) {
+      if (!n.parentElement?.closest("[data-var]") && (n.nodeValue || "").includes(searchText)) {
+        textNodes.push(n as Text);
+      }
+      n = walker.nextNode();
+    }
+    if (textNodes.length === 0) return block;
+    for (const tNode of textNodes) {
+      const val = tNode.nodeValue || "";
+      const parts = val.split(searchText);
+      const frag = d.createDocumentFragment();
+      parts.forEach((part, idx) => {
+        if (part) frag.appendChild(d.createTextNode(part));
+        if (idx < parts.length - 1) {
+          replacedCount++;
+          const temp = d.createElement("span");
+          temp.innerHTML = pillHtml.replace(/&nbsp;\s*$/, "");
+          while (temp.firstChild) frag.appendChild(temp.firstChild);
+        }
+      });
+      tNode.parentNode?.replaceChild(frag, tNode);
+    }
+    return root.innerHTML;
+  });
+  return { updatedBlocks, replacedCount };
+}
+
+function stripMultiMatchMarks(html: string): string {
+  if (!html || !html.includes("data-multi-match")) return html;
+  return html.replace(/<mark[^>]*data-multi-match=["']1["'][^>]*>([\s\S]*?)<\/mark>/gi, "$1");
+}
+
+function highlightMatchesInEditorDom(searchText: string | null) {
+  if (typeof document === "undefined") return;
+  const editors = document.querySelectorAll('[id^="editable-page-card-"]');
+  editors.forEach((editor) => {
+    editor.querySelectorAll('mark[data-multi-match="1"]').forEach((mark) => {
+      const parent = mark.parentNode;
+      if (parent) {
+        parent.replaceChild(document.createTextNode(mark.textContent || ""), mark);
+        parent.normalize();
+      }
+    });
+    if (!searchText) return;
+    const textNodes: Text[] = [];
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    let n: Node | null = walker.nextNode();
+    while (n) {
+      if (!n.parentElement?.closest("[data-var]") && (n.nodeValue || "").includes(searchText)) {
+        textNodes.push(n as Text);
+      }
+      n = walker.nextNode();
+    }
+    for (const tNode of textNodes) {
+      const val = tNode.nodeValue || "";
+      const parts = val.split(searchText);
+      if (parts.length <= 1) continue;
+      const frag = document.createDocumentFragment();
+      parts.forEach((part, idx) => {
+        if (part) frag.appendChild(document.createTextNode(part));
+        if (idx < parts.length - 1) {
+          const mark = document.createElement("mark");
+          mark.setAttribute("data-multi-match", "1");
+          mark.style.cssText =
+            "background-color:#2563eb;color:#ffffff;border-radius:3px;padding:0 2px;";
+          mark.textContent = searchText;
+          frag.appendChild(mark);
+        }
+      });
+      tNode.parentNode?.replaceChild(frag, tNode);
+    }
+  });
+}
+
 // Check if caret is truly at the very beginning of the editable container
 function isCaretAtVeryStart(target: HTMLElement, range: Range): boolean {
   try {
@@ -388,7 +506,31 @@ function sanitizePastedHtml(html: string): string {
       const v = el.getAttribute("data-var") || "";
       return `<span class="var-pill-sample" data-var="${v}" title="Variable: {{${v}}}">${inner}</span>`;
     }
-    if (tag === "b" || tag === "strong") return `<strong>${inner}</strong>`;
+    if (tag === "b" || tag === "strong") {
+      // Google Docs wraps the entire pasted fragment in <b style="font-weight:normal;">.
+      // Only treat as bold when fontWeight is not explicitly normal/light.
+      const fw = (el.style?.fontWeight || "").trim().toLowerCase();
+      const fwNum = Number(fw);
+      if (fw === "normal" || fw === "lighter" || (!Number.isNaN(fwNum) && fw !== "" && fwNum < 600)) {
+        return inner;
+      }
+      return `<strong>${inner}</strong>`;
+    }
+    if (tag === "span") {
+      let out = inner;
+      const fw = (el.style?.fontWeight || "").trim().toLowerCase();
+      const fwNum = Number(fw);
+      if (fw === "bold" || fw === "bolder" || (!Number.isNaN(fwNum) && fw !== "" && fwNum >= 600)) {
+        out = `<strong>${out}</strong>`;
+      }
+      if ((el.style?.fontStyle || "").trim().toLowerCase() === "italic") {
+        out = `<em>${out}</em>`;
+      }
+      if ((el.style?.textDecoration || el.style?.textDecorationLine || "").toLowerCase().includes("underline")) {
+        out = `<u>${out}</u>`;
+      }
+      return out;
+    }
     if (tag === "i" || tag === "em") return `<em>${inner}</em>`;
     if (tag === "u") return `<u>${inner}</u>`;
     if (tag === "s" || tag === "strike" || tag === "del") return `<s>${inner}</s>`;
@@ -458,6 +600,11 @@ const EditablePageCard = memo(({
   onArrowUpAtTop,
   onArrowDownAtBottom,
   insertSignal,
+  onInsertHandled,
+  forceSyncTs,
+  onCtrlD,
+  onSelectionText,
+  onEscapeKey,
 }: {
   pIdx: number;
   totalPages: number;
@@ -468,11 +615,18 @@ const EditablePageCard = memo(({
   onArrowUpAtTop: () => void;
   onArrowDownAtBottom: () => void;
   insertSignal?: { html: string; ts: number } | null;
+  onInsertHandled?: () => void;
+  forceSyncTs?: number;
+  onCtrlD?: (selectedText: string) => void;
+  onSelectionText?: (selectedText: string) => void;
+  onEscapeKey?: () => void;
 }) => {
   const divRef = useRef<HTMLDivElement>(null);
   const isFocusedRef = useRef(false);
   const lastHtmlRef = useRef(pageHtml);
   const savedRangeRef = useRef<Range | null>(null);
+  const lastHandledTsRef = useRef<number>(0);
+  const lastForceSyncRef = useRef<number>(0);
 
   const saveCurrentSelection = () => {
     if (!divRef.current) return;
@@ -481,16 +635,20 @@ const EditablePageCard = memo(({
       const r = sel.getRangeAt(0);
       if (divRef.current.contains(r.commonAncestorContainer)) {
         savedRangeRef.current = r.cloneRange();
+        const txt = sel.toString().trim();
+        onSelectionText?.(txt);
       }
     }
   };
 
-  // Sync DOM when external pageHtml changes (never clobber focused DOM unless blocks actually moved across pages)
+  // Sync DOM when external pageHtml changes (never clobber focused DOM unless blocks actually moved across pages or forceSyncTs bumped)
   useLayoutEffect(() => {
     if (!divRef.current) return;
-    if (lastHtmlRef.current === pageHtml) return;
-    if (isFocusedRef.current) {
-      const prevCount = parseHtmlToBlocks(lastHtmlRef.current).length;
+    const isForced = Boolean(forceSyncTs && forceSyncTs !== lastForceSyncRef.current);
+    if (isForced) lastForceSyncRef.current = forceSyncTs!;
+    if (!isForced && lastHtmlRef.current === pageHtml) return;
+    if (!isForced && isFocusedRef.current) {
+      const prevCount = parseHtmlToBlocks(stripMultiMatchMarks(lastHtmlRef.current)).length;
       const nextCount = parseHtmlToBlocks(pageHtml).length;
       if (prevCount === nextCount) return; // keep exact DOM & caret while editing same page
     }
@@ -518,7 +676,7 @@ const EditablePageCard = memo(({
       if (restored) savedRangeRef.current = restored.cloneRange();
       setScrollTop(sp, prevTop);
     }
-  }, [pageHtml]);
+  }, [pageHtml, forceSyncTs]);
 
   // Initial mount
   useEffect(() => {
@@ -532,6 +690,8 @@ const EditablePageCard = memo(({
   // Insert variable at cursor position (restores saved range even if button stole focus)
   useEffect(() => {
     if (!insertSignal || !divRef.current) return;
+    if (lastHandledTsRef.current === insertSignal.ts) return;
+    lastHandledTsRef.current = insertSignal.ts;
     const el = divRef.current;
     el.focus({ preventScroll: true });
     const sel = window.getSelection();
@@ -572,6 +732,7 @@ const EditablePageCard = memo(({
     const updated = el.innerHTML;
     lastHtmlRef.current = updated;
     onContentChange(updated);
+    onInsertHandled?.();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [insertSignal]);
 
@@ -637,7 +798,7 @@ const EditablePageCard = memo(({
       onBlur={(e) => {
         saveCurrentSelection();
         isFocusedRef.current = false;
-        const html = e.currentTarget.innerHTML;
+        const html = stripMultiMatchMarks(e.currentTarget.innerHTML);
         if (html !== lastHtmlRef.current) {
           lastHtmlRef.current = html;
           onContentChange(html);
@@ -683,7 +844,7 @@ const EditablePageCard = memo(({
             savedRangeRef.current = r2.cloneRange();
           }
         }
-        const html = e.currentTarget.innerHTML;
+        const html = stripMultiMatchMarks(e.currentTarget.innerHTML);
         lastHtmlRef.current = html;
         onContentChange(html);
         requestAnimationFrame(() => setScrollTop(sp, prevTop));
@@ -692,7 +853,7 @@ const EditablePageCard = memo(({
         const sp = getScrollParent(e.currentTarget);
         const prevTop = getScrollTop(sp);
         saveCurrentSelection();
-        const html = e.currentTarget.innerHTML;
+        const html = stripMultiMatchMarks(e.currentTarget.innerHTML);
         lastHtmlRef.current = html;
         onContentChange(html);
         requestAnimationFrame(() => {
@@ -702,6 +863,19 @@ const EditablePageCard = memo(({
         });
       }}
       onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+          const sel = window.getSelection();
+          const txt = sel?.toString().trim() || "";
+          if (txt) {
+            e.preventDefault();
+            onCtrlD?.(txt);
+          }
+          return;
+        }
+        if (e.key === "Escape") {
+          onEscapeKey?.();
+          return;
+        }
         if (e.key === "Backspace") {
           const sel = window.getSelection();
           if (sel && sel.isCollapsed && sel.rangeCount > 0) {
@@ -816,6 +990,9 @@ export function DocumentTemplates() {
   // Insert-at-cursor signal for variables
   const [insertSignal, setInsertSignal] = useState<{ html: string; ts: number } | null>(null);
   const [focusedPageIdx, setFocusedPageIdx] = useState<number>(0);
+  const [selectedMatch, setSelectedMatch] = useState<{ text: string; count: number } | null>(null);
+  const [multiReplaceTarget, setMultiReplaceTarget] = useState<{ text: string; count: number } | null>(null);
+  const [forceSyncTs, setForceSyncTs] = useState<number>(0);
 
   const [showSampleDataInPreview, setShowSampleDataInPreview] = useState(true);
   const [editViewMode, setEditViewMode] = useState<"single" | "split">("single");
@@ -1148,11 +1325,52 @@ export function DocumentTemplates() {
     }
   };
 
-  // Insert variable at current cursor position (signals the focused page)
+  const handleSelectionText = useCallback((txt: string) => {
+    if (!txt || txt.length < 2) {
+      setSelectedMatch(null);
+      return;
+    }
+    const count = countTextInBlocks(docBlocks, txt);
+    if (count > 1) {
+      setSelectedMatch({ text: txt, count });
+    } else {
+      setSelectedMatch(null);
+    }
+  }, [docBlocks]);
+
+  const handleCtrlD = useCallback((txt: string) => {
+    const clean = txt.trim();
+    if (!clean) return;
+    const count = countTextInBlocks(docBlocks, clean);
+    if (count > 0) {
+      setMultiReplaceTarget({ text: clean, count });
+      highlightMatchesInEditorDom(clean);
+    }
+  }, [docBlocks]);
+
+  const clearMultiReplace = useCallback(() => {
+    setMultiReplaceTarget(null);
+    highlightMatchesInEditorDom(null);
+  }, []);
+
+  // Insert variable at current cursor position OR replace all Ctrl+D / multi-selected matches
   const insertVariable = (varValue: string) => {
     const rawKey = varValue.replace(/[{}]/g, "").trim();
     const sampleVal = SAMPLE_PREVIEW_VARS[rawKey] || `[${rawKey}]`;
     const pillHtml = `<span class="var-pill-sample" data-var="${rawKey}" title="Variable: ${varValue}">${sampleVal}</span>&nbsp;`;
+
+    if (multiReplaceTarget) {
+      const targetText = multiReplaceTarget.text;
+      highlightMatchesInEditorDom(null);
+      const { updatedBlocks } = replaceTextInBlocksWithPill(docBlocks, targetText, pillHtml);
+      setDocBlocks(updatedBlocks);
+      setForceSyncTs(Date.now());
+      setMultiReplaceTarget(null);
+      setSelectedMatch(null);
+      setInsertSignal(null);
+      return;
+    }
+
     setInsertSignal({ html: pillHtml, ts: Date.now() });
   };
 
@@ -1561,15 +1779,42 @@ export function DocumentTemplates() {
 
               {/* Variable Shortcuts */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                     Insert Variable at Cursor Position
                   </label>
-                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Total Pages: {editorPages.length}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {selectedMatch && !multiReplaceTarget && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleCtrlD(selectedMatch.text)}
+                        className="px-2.5 py-1 text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/25 transition-colors"
+                      >
+                        Ctrl+D: Select All {selectedMatch.count} Matches ("{selectedMatch.text.slice(0, 24)}{selectedMatch.text.length > 24 ? "..." : ""}")
+                      </button>
+                    )}
+                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Total Pages: {editorPages.length}
+                    </span>
+                  </div>
                 </div>
+                {multiReplaceTarget && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                    <span>
+                      Multi-Replace Active: <strong>{multiReplaceTarget.count}</strong> match{multiReplaceTarget.count > 1 ? "es" : ""} of <strong>"{multiReplaceTarget.text}"</strong> selected — click any <strong>+ Variable</strong> below to replace all.
+                    </span>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={clearMultiReplace}
+                      className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-white/80 dark:bg-slate-800 border border-emerald-500/30 hover:bg-white text-emerald-700"
+                    >
+                      Clear (Esc)
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-1.5 p-3 bg-muted/30 border border-border/40 rounded-xl max-h-32 overflow-y-auto custom-scrollbar">
                   {AVAILABLE_VARIABLES.map((v) => (
                     <button
@@ -1711,6 +1956,11 @@ export function DocumentTemplates() {
                               totalPages={editorPages.length}
                               pageHtml={pageHtml}
                               insertSignal={focusedPageIdx === pIdx ? insertSignal : null}
+                              onInsertHandled={() => setInsertSignal(null)}
+                              forceSyncTs={forceSyncTs}
+                              onCtrlD={handleCtrlD}
+                              onSelectionText={handleSelectionText}
+                              onEscapeKey={clearMultiReplace}
                               onFocusPage={() => setFocusedPageIdx(pIdx)}
                               onContentChange={(updatedHtml) => handlePageContentChange(pIdx, updatedHtml)}
                               onBackspaceAtStart={() => handleBackspaceAtStart(pIdx)}
@@ -1758,6 +2008,11 @@ export function DocumentTemplates() {
                           totalPages={1}
                           pageHtml={quillContent}
                           insertSignal={insertSignal}
+                          onInsertHandled={() => setInsertSignal(null)}
+                          forceSyncTs={forceSyncTs}
+                          onCtrlD={handleCtrlD}
+                          onSelectionText={handleSelectionText}
+                          onEscapeKey={clearMultiReplace}
                           onFocusPage={() => setFocusedPageIdx(0)}
                           onContentChange={(updatedHtml) => setDocBlocks(parseHtmlToBlocks(updatedHtml))}
                           onBackspaceAtStart={() => {}}
