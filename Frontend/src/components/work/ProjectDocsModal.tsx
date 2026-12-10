@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { FileText, Plus, Trash2, Edit2, Copy, Check, Save, Download, Search, Sparkles, X, BookOpen, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { ConfirmModal } from "@/components/ui/confirm-modal";
 
 const DOCS_FONT_SIZES = ["10px", "12px", "14px", "16px", "18px", "20px", "24px", "28px", "32px", "36px"];
 
@@ -158,6 +157,7 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
+  const quillEditorRef = useRef<any>(null);
 
   // Delete page confirm modal state
   const [deleteDocConfirm, setDeleteDocConfirm] = useState<{
@@ -192,8 +192,9 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
         setIsLoading(true);
         const res = await api.get<{ status: string; data: DocPage[] }>(`/projects/${currentProjectId}/docs`);
         if (alive && res?.data && Array.isArray(res.data)) {
-          setPages(res.data);
-          setActivePageId(res.data[0]?.id || "");
+          const normalized = res.data.map((p) => ({ ...p, content: toEditorHtml(p.content) }));
+          setPages(normalized);
+          setActivePageId(normalized[0]?.id || "");
         }
       } catch (err: any) {
         toast.error("Failed to load project documentation");
@@ -680,18 +681,41 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                     }}
                     onPaste={() => {
                       setTimeout(() => {
-                        if (!activePage) return;
-                        const linked = linkifyHtml(activePage.content);
-                        if (linked !== activePage.content) {
-                          handleContentChange(linked);
+                        const ed = quillEditorRef.current;
+                        if (!ed) return;
+                        const text: string = ed.getText?.() || "";
+                        const urlRe = /https?:\/\/[^\s<>"']+/gi;
+                        let m: RegExpExecArray | null;
+                        let changed = false;
+                        while ((m = urlRe.exec(text))) {
+                          const fmt = ed.getFormat?.(m.index, m[0].length);
+                          if (!fmt?.link) {
+                            ed.formatText?.(m.index, m[0].length, "link", m[0], "silent");
+                            changed = true;
+                          }
                         }
-                      }, 50);
+                        if (changed && ed.getHTML) {
+                          handleContentChange(ed.getHTML());
+                        }
+                      }, 30);
                     }}
                     onKeyUp={(e) => {
-                      if ((e.key === " " || e.key === "Enter") && activePage) {
-                        const linked = linkifyHtml(activePage.content);
-                        if (linked !== activePage.content) {
-                          handleContentChange(linked);
+                      if (e.key === " " || e.key === "Enter") {
+                        const ed = quillEditorRef.current;
+                        if (!ed) return;
+                        const text: string = ed.getText?.() || "";
+                        const urlRe = /https?:\/\/[^\s<>"']+/gi;
+                        let m: RegExpExecArray | null;
+                        let changed = false;
+                        while ((m = urlRe.exec(text))) {
+                          const fmt = ed.getFormat?.(m.index, m[0].length);
+                          if (!fmt?.link) {
+                            ed.formatText?.(m.index, m[0].length, "link", m[0], "silent");
+                            changed = true;
+                          }
+                        }
+                        if (changed && ed.getHTML) {
+                          handleContentChange(ed.getHTML());
                         }
                       }
                     }}
@@ -769,8 +793,13 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
                       <ReactQuill
                         key={activePage.id}
                         theme="snow"
-                        value={toEditorHtml(activePage.content)}
-                        onChange={(html: string) => handleContentChange(html)}
+                        value={activePage.content}
+                        onChange={(html: string, _delta: any, source: string, editor: any) => {
+                          quillEditorRef.current = editor;
+                          if (source === "user") {
+                            handleContentChange(html);
+                          }
+                        }}
                         modules={DOCS_QUILL_MODULES}
                         placeholder="Write or paste your ChatGPT output, USP, competitor research, target audience, brand hooks here..."
                         className="h-full flex flex-col"
@@ -803,25 +832,74 @@ export const ProjectDocsModal: React.FC<ProjectDocsModalProps> = ({
         </div>
       </div>
 
-      {/* Delete Page Confirm Modal */}
-      <ConfirmModal
-        isOpen={deleteDocConfirm.isOpen}
-        onClose={() => setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }))}
-        onConfirm={() => {
-          const updated = pages.filter((p) => p.id !== deleteDocConfirm.pageId);
-          setPages(updated);
-          if (activePageId === deleteDocConfirm.pageId) {
-            setActivePageId(updated[0]?.id || "");
-          }
-          setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }));
-          toast.success("Document page deleted");
-        }}
-        title="Delete Document Page"
-        description="Are you sure you want to delete this document page? All guidelines, ChatGPT drafts, and notes on this page will be removed."
-        itemName={deleteDocConfirm.pageTitle}
-        confirmText="Delete Page"
-        variant="destructive"
-      />
+      {/* Delete Page Confirm Modal (z-[300] so it renders above ProjectDocsModal's z-[280]) */}
+      {deleteDocConfirm.isOpen && (
+        <div
+          className="fixed inset-0 z-[300] flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }))}
+        >
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" />
+          <div
+            className="relative z-10 w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-red-50/70 dark:bg-red-950/30 border-b border-border/60 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-red-100 dark:bg-red-900/50 text-red-600 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-black text-foreground">Delete Document Page</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }))}
+                className="p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Are you sure you want to delete <strong className="text-foreground">"{deleteDocConfirm.pageTitle}"</strong>? All guidelines, ChatGPT drafts, and notes on this page will be removed.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }))}
+                  className="px-4 py-1.5 rounded-xl border border-border text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const updated = pages.filter((p) => p.id !== deleteDocConfirm.pageId);
+                    setPages(updated);
+                    if (activePageId === deleteDocConfirm.pageId) {
+                      setActivePageId(updated[0]?.id || "");
+                    }
+                    setDeleteDocConfirm((prev) => ({ ...prev, isOpen: false }));
+                    try {
+                      if (currentProjectId) {
+                        const res = await api.put<{ status: string; data?: DocPage[] }>(`/projects/${currentProjectId}/docs`, { pages: updated });
+                        if (res?.data && Array.isArray(res.data)) {
+                          setPages(res.data);
+                        }
+                      }
+                      toast.success("Document page deleted");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Deleted locally, click Save to sync");
+                    }
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  Delete Page
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };
