@@ -701,11 +701,9 @@ class AiAssistantService:
             }
 
         project_id = matched_projs[0]["id"] if len(matched_projs) == 1 else None
-        assigned_to_id: Optional[str] = None
-        involved_emp_id = None if scope["is_admin"] else scope["emp_id"]
-        team_ids = scope["team_employee_ids"] if (not scope["is_admin"] and scope["is_leader"]) else None
-        if team_ids:
-            involved_emp_id = None
+        assigned_to_id: Optional[str] = None if scope["is_admin"] else scope["emp_id"]
+        involved_emp_id = None
+        team_ids = None
 
         emp_query = str(intent.get("employee_name") or "").strip()
         emp_res = await cls._resolve_employee_filter(emp_query, scope, intent, sd, ed, tl, mod_word="task")
