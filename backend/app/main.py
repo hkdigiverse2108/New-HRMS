@@ -59,6 +59,7 @@ from app.controllers.social_webhook import router as social_webhook_router
 from app.controllers.social import router as social_router
 from app.controllers.election import router as election_router
 from app.controllers.eom import router as eom_router
+from app.controllers.ai_assistant import router as ai_assistant_router
 from app.models.employee import setup_employee_indexes
 from app.models.department import setup_department_indexes
 from app.models.sub_department import setup_sub_department_indexes
@@ -220,6 +221,7 @@ app.include_router(social_webhook_router)
 app.include_router(social_router)
 app.include_router(election_router)
 app.include_router(eom_router)
+app.include_router(ai_assistant_router)
 
 from starlette.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException

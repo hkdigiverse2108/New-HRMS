@@ -178,6 +178,13 @@ async def clear_pattern(pattern: str):
         logger.warning(f"Redis clear_pattern error for pattern '{pattern}': {e}")
         _redis_failed()
 
+    # Keep AI Assistant query/permission caches fresh when underlying modules change
+    if pattern.startswith(("tasks:", "content:", "projects:", "attendance:", "leaves:")):
+        await clear_pattern("ai:ctx:*")
+    elif pattern.startswith(("permissions:", "access_control:", "employees:")):
+        await clear_pattern("ai:perm:*")
+        await clear_pattern("ai:ctx:*")
+
 def make_list_key(prefix: str, **kwargs) -> str:
     """
     Build dynamic deterministic cache key for any module (departments, designations, sub-departments, employees).

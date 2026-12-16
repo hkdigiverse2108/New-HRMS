@@ -15,6 +15,7 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { ThemeProvider } from "../components/ThemeProvider";
 import { AuthProvider } from "../components/auth/AuthContext";
+import { AiAssistantWidget } from "../components/common/AiAssistantWidget";
 
 function NotFoundComponent() {
   return (
@@ -183,6 +184,7 @@ function RootComponent() {
         <ThemeProvider>
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
+          <AiAssistantWidget />
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>
