@@ -322,12 +322,33 @@ class AiAssistantService:
         # Pass 3: fuzzy typo tolerance (e.g. "tavni" -> "tanvi")
         if not matched_employee and employee_names:
             stop_words = {
-                "task", "tasks", "total", "ketla", "ketli", "assign", "assigned", "today", "tomorrow",
-                "yesterday", "week", "month", "project", "projects", "reel", "reels", "post", "posts",
-                "shoot", "script", "editing", "caption", "posting", "thumbnail", "todo", "completed",
-                "pending", "overdue", "upcoming", "batav", "aapo", "mare", "mara", "maru", "maro",
-                "tame", "che", "chhe", "nakho", "download", "excel", "docs", "leave", "attendance",
-                "work", "client", "brand", "status", "detail", "details", "list", "show", "give",
+                "ketla", "ketli", "ketali", "ketak", "ketlu", "ketalu", "aaj", "aaje", "kal", "kaale",
+                "gayikal", "aavtikal", "parso", "have", "pachi", "pela", "pahela", "sath", "sathe", "mate",
+                "maate", "sudhi", "vagar", "sivay", "baki", "baaki", "badhu", "badha", "badhi", "bdha",
+                "bdhu", "bdhi", "kyare", "kyathi", "aavi", "aave", "aavtu", "aavshe", "aavse", "thayu",
+                "thai", "thase", "thshe", "hata", "hatu", "hati", "hase", "chhe", "nathi", "nathu",
+                "nako", "nakho", "jota", "joiae", "joie", "jovu", "jovo", "pase", "kone", "koni", "konu",
+                "sharu", "chalu", "karo", "kari", "karvu", "karva", "aapo", "aapjo", "batav", "batavo",
+                "kaho", "kehjo", "kejo", "lakh", "lakhi", "muko", "muki", "male", "malse", "malshe",
+                "malyu", "malya", "puchho", "pucho", "puchyu", "puchyo", "samjho", "dekhad", "dekhado",
+                "dekhade", "batao", "dikhao", "btao", "kitna", "kitni", "kitne", "kaun", "kaise", "total",
+                "count", "number", "summary", "report", "export", "download", "excel", "sheet", "word",
+                "document", "docs", "link", "links", "caption", "captions", "script", "shoot", "editing",
+                "thumbnail", "posting", "approval", "approved", "pending", "overdue", "upcoming",
+                "completed", "progress", "inprogress", "todo", "done", "active", "inactive", "assign",
+                "assigned", "assignee", "brand", "brands", "project", "projects", "client", "clients",
+                "task", "tasks", "reel", "reels", "post", "posts", "story", "stories", "calendar",
+                "leave", "leaves", "holiday", "holidays", "chhutti", "raja", "attendance", "punch",
+                "present", "absent", "hajri", "team", "department", "role", "designation", "manager",
+                "leader", "employee", "employees", "admin", "status", "priority", "date", "dates", "from",
+                "between", "till", "until", "week", "month", "year", "daily", "weekly", "monthly",
+                "yesterday", "today", "tomorrow", "next", "last", "this", "that", "these", "those",
+                "with", "without", "about", "please", "thanks", "thank", "hello", "namaste", "give",
+                "show", "find", "list", "tell", "check", "fetch", "send", "make", "create", "open",
+                "view", "only", "just", "also", "more", "full", "detail", "details", "info", "data",
+                "record", "records", "item", "items", "work", "mine", "your", "their", "mare", "mara",
+                "maru", "maro", "mari", "tame", "tamne", "tamaru", "tamara", "aavti", "gayi", "content",
+                "many", "much", "which", "what", "where", "when", "whom", "whose", "che",
             }
             msg_words = [w for w in re.findall(r"[a-z]{4,}", low) if w not in stop_words]
             best_ratio = 0.0
@@ -335,10 +356,10 @@ class AiAssistantService:
             for w in msg_words:
                 for ename in sorted_names:
                     for tok in re.split(r"\s+", ename.lower().strip()):
-                        if len(tok) < 3:
+                        if len(tok) < 3 or w[0] != tok[0] or abs(len(w) - len(tok)) > 2:
                             continue
                         ratio = SequenceMatcher(None, w, tok).ratio()
-                        if ratio >= 0.72 and ratio > best_ratio:
+                        if ratio >= 0.80 and ratio > best_ratio:
                             best_ratio = ratio
                             best_tok = tok
             if best_tok:
@@ -421,10 +442,10 @@ class AiAssistantService:
                 continue
             for emp in employees:
                 for tok in [emp["first"].lower(), emp["last"].lower(), emp["name"].lower()]:
-                    if not tok or len(tok) < 3:
+                    if not tok or len(tok) < 3 or w[0] != tok[0]:
                         continue
                     ratio = SequenceMatcher(None, w, tok).ratio()
-                    if ratio >= 0.72 and ratio > best_ratio:
+                    if ratio >= 0.80 and ratio > best_ratio:
                         best_ratio = ratio
                         best_tok = tok
         if best_tok:
