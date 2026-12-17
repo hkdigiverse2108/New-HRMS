@@ -260,15 +260,45 @@ class AiAssistantService:
 
         sub_category = None
         for sc, kws in [
-            ("Shoot", ["shoot"]),
-            ("Script", ["script"]),
-            ("Video Editing", ["editing", "video edit"]),
-            ("Post/Graphics", ["graphics", "poster", "design"]),
-            ("Caption", ["caption"]),
-            ("Thumbnail", ["thumbnail"]),
-            ("Posting", ["posting"]),
+            ("Shoot", [
+                "shoot", "shooting", "shoots", "shot", "videography", "video shoot",
+                "camera", "filming", "record", "recording", "sut", "shut", "shuting",
+            ]),
+            ("Script", [
+                "script", "scripting", "scripts", "skript", "concept", "dialogue",
+                "dialogues", "storyline", "story line", "writeup", "write up",
+                "content write", "likhna", "lakhvanu",
+            ]),
+            ("Video Editing", [
+                "video editing", "reel editing", "editing", "edit", "edits", "edited",
+                "editor", "video edit", "reel edit", "montage", "final video",
+                "adit", "aditing", "editting",
+            ]),
+            ("Post/Graphics", [
+                "post/graphics", "post graphics", "graphics", "graphic", "poster",
+                "posters", "design", "designs", "designer", "designing", "creative",
+                "creatives", "carousel", "banner", "banners", "flyer", "static",
+                "static post", "image post", "canva", "photoshop", "psd", "grafics", "grafix",
+            ]),
+            ("Caption", [
+                "caption", "captions", "cap", "hashtag", "hashtags", "copy",
+                "ad copy", "copywriting", "description", "kepsan", "capsan",
+            ]),
+            ("Thumbnail", [
+                "thumbnail", "thumbnails", "thumb", "thumbs", "cover", "cover photo",
+                "reel cover", "thumnail", "thambnail", "tambnail",
+            ]),
+            ("Approval", [
+                "approval", "approve", "approved", "qc", "client approval",
+                "client review", "manjuri",
+            ]),
+            ("Posting", [
+                "posting", "postings", "publish", "published", "publishing",
+                "schedule", "scheduled", "go live", "insta post", "instagram post",
+                "post karvu", "post karvanu", "post karvani",
+            ]),
         ]:
-            if any(k in low for k in kws):
+            if any(re.search(rf"\b{re.escape(k)}\b", low) for k in kws):
                 sub_category = sc
                 break
 
@@ -328,7 +358,8 @@ class AiAssistantService:
                 "bdhu", "bdhi", "kyare", "kyathi", "aavi", "aave", "aavtu", "aavshe", "aavse", "thayu",
                 "thai", "thase", "thshe", "hata", "hatu", "hati", "hase", "chhe", "nathi", "nathu",
                 "nako", "nakho", "jota", "joiae", "joie", "jovu", "jovo", "pase", "kone", "koni", "konu",
-                "sharu", "chalu", "karo", "kari", "karvu", "karva", "aapo", "aapjo", "batav", "batavo",
+                "sharu", "chalu", "karo", "kari", "karvu", "karva", "karvani", "karvanu", "karvano", "karvana",
+                "upload", "uploading", "edit", "edited", "aapo", "aapjo", "batav", "batavo",
                 "kaho", "kehjo", "kejo", "lakh", "lakhi", "muko", "muki", "male", "malse", "malshe",
                 "malyu", "malya", "puchho", "pucho", "puchyu", "puchyo", "samjho", "dekhad", "dekhado",
                 "dekhade", "batao", "dikhao", "btao", "kitna", "kitni", "kitne", "kaun", "kaise", "total",
@@ -349,14 +380,24 @@ class AiAssistantService:
                 "record", "records", "item", "items", "work", "mine", "your", "their", "mare", "mara",
                 "maru", "maro", "mari", "tame", "tamne", "tamaru", "tamara", "aavti", "gayi", "content",
                 "many", "much", "which", "what", "where", "when", "whom", "whose", "che",
+                "skript", "sut", "shut", "shuting", "adit", "aditing", "editting", "grafics",
+                "grafix", "kepsan", "capsan", "thumnail", "thambnail", "tambnail", "manjuri",
+                "publish", "published", "publishing", "uploaded", "schedule", "scheduled",
+                "carousel", "banner", "banners", "flyer", "videography", "concept", "dialogue",
+                "dialogues", "hashtag", "hashtags", "copywriting", "creative", "creatives",
+                "designer", "designing", "editor", "lakhvanu", "likhna", "graphics", "poster",
+                "posters", "design", "designs", "writeup", "storyline", "montage", "filming",
             }
-            msg_words = [w for w in re.findall(r"[a-z]{4,}", low) if w not in stop_words]
+            msg_words = [
+                w for w in re.findall(r"[a-z]{4,}", low)
+                if w not in stop_words and not w.endswith(("vani", "vanu", "vano", "vana", "ing"))
+            ]
             best_ratio = 0.0
             best_tok = None
             for w in msg_words:
                 for ename in sorted_names:
                     for tok in re.split(r"\s+", ename.lower().strip()):
-                        if len(tok) < 3 or w[0] != tok[0] or abs(len(w) - len(tok)) > 2:
+                        if len(tok) < 3 or w[0] != tok[0] or abs(len(w) - len(tok)) > 1:
                             continue
                         ratio = SequenceMatcher(None, w, tok).ratio()
                         if ratio >= 0.80 and ratio > best_ratio:
