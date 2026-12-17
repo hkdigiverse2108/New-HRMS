@@ -1,11 +1,32 @@
+import re
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 from fastapi import HTTPException, status
 
+from app.config import settings
 from app.repository.leave import LeaveRepository
 from app.repository.attendance import AttendanceRepository
 from app.services.attendance import AttendanceService
 from app.redis.service import get_cache, set_cache, delete_cache, clear_pattern, make_list_key
+
+def _strip_localhost_origin(url: Optional[str]) -> Optional[str]:
+    if not url or not isinstance(url, str):
+        return url
+    u = url.strip()
+    m = re.match(r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?(/.*)$", u, re.IGNORECASE)
+    return m.group(1) if m else u
+
+
+def _resolve_media_url(url: Optional[str]) -> Optional[str]:
+    if not url or not isinstance(url, str):
+        return url
+    u = _strip_localhost_origin(url) or ""
+    base = (settings.PUBLIC_BASE_URL or settings.VITE_API_URL or "").rstrip("/")
+    is_default_local = (not base) or ("localhost" in base.lower()) or ("127.0.0.1" in base)
+    if u.startswith("/") and not is_default_local:
+        return f"{base}{u}"
+    return u
+
 
 def generate_date_range(start_date_str: str, end_date_str: str) -> List[str]:
     """Generates a list of date strings (YYYY-MM-DD) between start and end date inclusive."""
@@ -62,7 +83,7 @@ class LeaveService:
             "reason": leave_data.get("reason", ""),
             "status": "Pending",
             "is_conditional": leave_data.get("is_conditional", False),
-            "attachment": leave_data.get("attachment"),
+            "attachment": _strip_localhost_origin(leave_data.get("attachment")),
             "applied_on": datetime.utcnow().strftime("%Y-%m-%d"),
             "created_at": datetime.utcnow().isoformat() + "Z"
         }
@@ -239,6 +260,9 @@ class LeaveService:
         )
         cached = await get_cache(cache_key)
         if cached is not None:
+            for r in cached:
+                if r.get("attachment"):
+                    r["attachment"] = _resolve_media_url(r.get("attachment"))
             return cached
 
         results = await LeaveRepository.get_leaves(
@@ -276,6 +300,10 @@ class LeaveService:
                         r["avatar"] = photo_map.get(str(r.get("employee_id")), "")
             except Exception:
                 pass
+
+        for r in results:
+            if r.get("attachment"):
+                r["attachment"] = _resolve_media_url(r.get("attachment"))
 
         await set_cache(cache_key, results, ttl=300)
         return results
