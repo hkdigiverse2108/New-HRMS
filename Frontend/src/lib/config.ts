@@ -64,6 +64,11 @@ export function getMediaUrl(url: string | null | undefined): string {
   } else if (clean.startsWith("images/")) {
     clean = "uploads/" + clean.slice(7);
   }
+  const localhostMatch = clean.match(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/.*)$/i);
+  if (localhostMatch) {
+    const apiBase = resolveApiUrl();
+    return `${apiBase}${localhostMatch[3]}`;
+  }
   if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("data:") || clean.startsWith("blob:")) {
     return clean;
   }
@@ -80,6 +85,11 @@ export function getAvatarUrl(url: string | null | undefined, fallbackName: strin
     return uiAvatar(fallbackName);
   }
   const clean = url.trim();
+  const localhostMatch = clean.match(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/.*)$/i);
+  if (localhostMatch) {
+    const apiBase = resolveApiUrl();
+    return `${apiBase}${localhostMatch[3]}`;
+  }
   if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("data:") || clean.startsWith("blob:")) {
     return clean;
   }
