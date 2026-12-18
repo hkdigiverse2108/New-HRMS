@@ -436,13 +436,17 @@ async def get_approvals_hub(current_user: dict = Depends(get_current_employee)):
     for lv in raw_leaves:
         eid = str(lv.get("employee_id") or "")
         info = emp_map.get(eid, {})
+        ltype = lv.get("type") or lv.get("leave_type") or "Leave"
+        ldays = lv.get("duration_days") if lv.get("duration_days") is not None else lv.get("total_days", 1)
+        dtype = lv.get("day_type") or ""
+        half_txt = f" · {dtype}" if "half" in dtype.lower() else ""
         leaves.append({
             "id": str(lv["_id"]),
             "type": "leave",
             "employee_id": eid,
             "employee_name": lv.get("employee_name") or info.get("name", "Employee"),
             "department": info.get("department", ""),
-            "title": f"{lv.get('leave_type', 'Leave')} ({lv.get('total_days', 1)}d)",
+            "title": f"{ltype} ({ldays}d{half_txt})",
             "subtitle": f"{lv.get('start_date', '')} to {lv.get('end_date', '')}",
             "reason": lv.get("reason") or "",
             "created_at": str(lv.get("created_at") or ""),
@@ -536,12 +540,14 @@ async def execute_approvals_hub_action(
 
     if payload.type == "leave":
         from app.services.leave import LeaveService
-        from app.schemas.leave import LeaveStatusUpdate
         new_status = "Approved" if is_approve else "Rejected"
+        actor_pi = current_user.get("personal_info") or {}
+        actor_name = f"{actor_pi.get('first_name', '')} {actor_pi.get('last_name', '')}".strip() or current_user.get("name") or "Admin"
         await LeaveService.update_leave_status(
-            payload.id,
-            LeaveStatusUpdate(status=new_status, rejection_reason=payload.reason or None),
-            actor_id
+            leave_id=payload.id,
+            new_status=new_status,
+            rejection_reason=payload.reason or None,
+            decided_by=actor_name,
         )
     elif payload.type == "overtime":
         from app.services.overtime import OvertimeService

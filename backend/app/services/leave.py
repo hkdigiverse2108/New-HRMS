@@ -90,6 +90,7 @@ class LeaveService:
 
         res = await LeaveRepository.create_leave(doc)
         await clear_pattern("leaves:list:*")
+        await clear_pattern("daily_progress:*")
         return res
 
     @classmethod
@@ -137,6 +138,7 @@ class LeaveService:
         updated = await LeaveRepository.update_leave_details(leave_id, update_data)
         
         await clear_pattern("leaves:list:*")
+        await clear_pattern("daily_progress:*")
         await delete_cache(f"leave:{leave_id}")
         
         return updated or leave
@@ -165,6 +167,7 @@ class LeaveService:
         )
 
         await clear_pattern("leaves:list:*")
+        await clear_pattern("daily_progress:*")
 
         # Trigger auto-sync if Approved!
         if new_status == "Approved":
@@ -217,6 +220,7 @@ class LeaveService:
         
         if deleted:
             await clear_pattern("leaves:list:*")
+            await clear_pattern("daily_progress:*")
             await delete_cache(f"leave:{leave_id}")
             # If Admin deleted an approved leave, ideally we should undo attendance, 
             # but for simplicity, we just clear caches and let attendance stand or be manually fixed.

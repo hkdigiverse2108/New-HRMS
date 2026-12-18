@@ -905,7 +905,9 @@ class DailyProgressService:
 
     @staticmethod
     async def _leave_ranges(start, end):
-        """Approved leaves overlapping [start, end] as (employee_id, start_iso, end_iso)."""
+        """Approved full-day leaves overlapping [start, end] as (employee_id, start_iso, end_iso).
+        Half-day leaves (First Half / Second Half / Half Day) are excluded so Daily Progress can be verified/approved.
+        """
         from app.database.db import get_database
         out = []
         try:
@@ -914,9 +916,12 @@ class DailyProgressService:
                 return out
             cursor = db["leave_requests"].find(
                 {"status": "Approved", "start_date": {"$lte": end.isoformat()}, "end_date": {"$gte": start.isoformat()}, "is_deleted": {"$ne": True}},
-                {"employee_id": 1, "start_date": 1, "end_date": 1},
+                {"employee_id": 1, "start_date": 1, "end_date": 1, "day_type": 1, "duration_days": 1},
             )
             async for doc in cursor:
+                day_type = str(doc.get("day_type") or "").lower()
+                if "half" in day_type:
+                    continue
                 eid = doc.get("employee_id")
                 if eid:
                     out.append((str(eid), str(doc.get("start_date") or ""), str(doc.get("end_date") or "")))

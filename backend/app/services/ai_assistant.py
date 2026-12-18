@@ -1093,15 +1093,15 @@ class AiAssistantService:
         if not scope["can_read_leave"]:
             return {"denied": True, "reason": "તમને Leave module નો access નથી."}
         q = {"is_deleted": {"$ne": True}}
-        if not scope["is_admin"]:
+        if not scope["is_admin"] and not scope["is_hr"]:
             q["employee_id"] = scope["emp_id"]
-        docs = await db["leaves"].find(q).sort("created_at", -1).limit(30).to_list(length=30)
+        docs = await db["leave_requests"].find(q).sort("created_at", -1).limit(30).to_list(length=30)
         items = [
             AiResultItem(
                 id=str(d["_id"]),
                 type="leave",
-                title=f"{d.get('leave_type', 'Leave')} ({d.get('start_date')} to {d.get('end_date')})",
-                subtitle=str(d.get("reason") or ""),
+                title=f"{d.get('type') or d.get('leave_type') or 'Leave'} ({d.get('day_type') or 'Full Day'}) • {d.get('start_date')} to {d.get('end_date')}",
+                subtitle=f"{d.get('employee_name') or ''} • {d.get('reason') or ''}".strip(" •"),
                 date=str(d.get("start_date") or ""),
                 status=str(d.get("status") or "Pending"),
                 action_url="/employees/leave-requests",
@@ -1109,7 +1109,7 @@ class AiAssistantService:
             for d in docs
         ]
         rows = [
-            {"Leave Type": d.get("leave_type"), "Start Date": d.get("start_date"), "End Date": d.get("end_date"), "Status": d.get("status"), "Reason": d.get("reason")}
+            {"Employee": d.get("employee_name"), "Leave Type": d.get("type") or d.get("leave_type"), "Day Type": d.get("day_type") or "Full Day", "Start Date": d.get("start_date"), "End Date": d.get("end_date"), "Status": d.get("status"), "Reason": d.get("reason")}
             for d in docs
         ]
         return {
@@ -1118,7 +1118,7 @@ class AiAssistantService:
             "status_counts": {},
             "items": items,
             "export_rows": rows,
-            "export_columns": ["Leave Type", "Start Date", "End Date", "Status", "Reason"],
+            "export_columns": ["Employee", "Leave Type", "Day Type", "Start Date", "End Date", "Status", "Reason"],
             "actions": [AiActionLink(label="Open Leave Requests", url="/employees/leave-requests")],
             "date_label": "Leave Records",
         }
