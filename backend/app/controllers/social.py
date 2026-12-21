@@ -1668,3 +1668,78 @@ async def generate_caption(
         creator_id=creator_id
     )
     return result
+
+
+@router.post("/captions/n8n-generate")
+async def generate_caption_from_n8n(
+    payload: dict,
+    emp: dict = Depends(get_strict_employee),
+):
+    """
+    Proxy caption generation to n8n webhook (`ig-caption`) supporting `script` and/or `image_url`,
+    returning normalized results from up to 3 AI providers (Groq, Gemini, OpenAI).
+    """
+    script = str(payload.get("script") or "").strip()
+    image_url = str(payload.get("image_url") or "").strip()
+    if not script and not image_url:
+        raise HTTPException(400, "Provide script or image_url")
+
+    webhook_url = getattr(settings, "N8N_CAPTION_WEBHOOK_URL", "") or "https://n8n.hkdigiverse.com/webhook/ig-caption"
+    api_key = getattr(settings, "N8N_CAPTION_API_KEY", "") or "mysecret123"
+
+    body: dict = {}
+    if script:
+        body["script"] = script
+    if image_url:
+        body["image_url"] = image_url
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            res = await client.post(
+                webhook_url,
+                headers={"Content-Type": "application/json", "x-api-key": api_key},
+                json=body,
+            )
+    except Exception as exc:
+        raise HTTPException(502, f"Failed to reach n8n caption service: {exc}")
+
+    if res.status_code >= 400:
+        raise HTTPException(res.status_code, f"n8n caption service error: {res.text[:300]}")
+
+    raw = res.json()
+    results = raw.get("results") if isinstance(raw, dict) else {}
+    provider_labels = {
+        "groq": "Groq",
+        "gemini": "Gemini",
+        "openai": "OpenAI",
+    }
+    providers = []
+    for key in ["groq", "gemini", "openai"]:
+        pdata = (results or {}).get(key)
+        if not isinstance(pdata, dict):
+            continue
+        hashtags = pdata.get("hashtags") if isinstance(pdata.get("hashtags"), dict) else {}
+        rec_tags = hashtags.get("recommended_5") or []
+        extra_tags = hashtags.get("extra_pool") or []
+        caption_txt = str(pdata.get("caption") or "").strip()
+        tag_str = " ".join(str(t).strip() for t in rec_tags if str(t).strip())
+        full_text = f"{caption_txt}\n\n{tag_str}".strip() if (caption_txt and tag_str) else caption_txt
+        providers.append({
+            "provider": key,
+            "label": provider_labels.get(key, key.title()),
+            "model": pdata.get("model"),
+            "ok": bool(pdata.get("ok")) and bool(caption_txt),
+            "caption": caption_txt,
+            "keywords": pdata.get("keywords") or [],
+            "recommended_hashtags": rec_tags,
+            "extra_hashtags": extra_tags,
+            "full_text": full_text,
+            "error": pdata.get("error"),
+        })
+
+    return {
+        "ok": bool(raw.get("ok", True)),
+        "input_type": raw.get("input_type") or ("image_url" if image_url and not script else "script"),
+        "providers_ok": raw.get("providers_ok", sum(1 for p in providers if p["ok"])),
+        "providers": providers,
+    }

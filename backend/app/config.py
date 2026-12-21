@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     INTERNAL_ALLOW_REMOTE: bool = False
     N8N_BASE_URL: str = ""
     N8N_API_KEY: str = ""
+    N8N_CAPTION_WEBHOOK_URL: str = "https://n8n.hkdigiverse.com/webhook/ig-caption"
+    N8N_CAPTION_API_KEY: str = "mysecret123"
     SOCIAL_LOG_RETENTION_DAYS: int = 2
     SOCIAL_LOG_FILE_ENABLED: bool = True
     PUBLIC_BASE_URL: str = ""

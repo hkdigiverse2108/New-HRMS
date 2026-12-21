@@ -27,6 +27,7 @@ import { ActivityHistoryModal, ActivityHistoryEvent } from "./ActivityHistoryMod
 import { ContentTextOrLinkCell, isLikelyUrl } from "./ContentTextOrLinkCell";
 import { LogoUploadField } from "./LogoUploadField";
 import { TeamWorkloadHeatmap } from "./TeamWorkloadHeatmap";
+import { AiCaptionPickerModal } from "./AiCaptionPickerModal";
 import { getMediaUrl, getAvatarUrl, uiAvatar } from "@/lib/config";
 
 type ProjectStatus = "In Progress" | "In Review" | "Completed" | "On Hold";
@@ -4964,6 +4965,7 @@ export function Projects({ isNew }: { isNew?: boolean }) {
     remark: ""
   };
   const [calendarForm, setCalendarForm] = useState<any>(defaultCalendarForm);
+  const [isAiCaptionOpen, setIsAiCaptionOpen] = useState(false);
 
   const handleCreateClient = async () => {
     if (!newClientFormData.name.trim() || !newClientFormData.companyName?.trim() || !newClientFormData.phone?.trim()) {
@@ -12128,21 +12130,45 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Caption Text, Hashtags or Docs Link</label>
-                              {calendarForm.caption && (
+                              <div className="flex items-center gap-3">
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(calendarForm.caption.trim());
-                                    toast.success("Caption copied (Clean spacing preserved)!");
-                                  }}
-                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                  onClick={() => setIsAiCaptionOpen(true)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-bold cursor-pointer transition"
                                 >
-                                  <Copy className="w-2.5 h-2.5" />
-                                  <span>Copy Clean</span>
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  <span>AI Caption (3 AIs)</span>
                                 </button>
-                              )}
+                                {calendarForm.caption && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(calendarForm.caption.trim());
+                                      toast.success("Caption copied (Clean spacing preserved)!");
+                                    }}
+                                    className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                  >
+                                    <Copy className="w-2.5 h-2.5" />
+                                    <span>Copy Clean</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <textarea value={calendarForm.caption || ""} onChange={(e) => setCalendarForm({ ...calendarForm, caption: e.target.value })} placeholder="Write finalized copy, hashtags, emojis, or paste Google Docs link..." rows={6} className="w-full px-3 py-2 bg-muted/50 border border-border/50 rounded-xl text-xs focus:outline-none resize-y font-sans whitespace-pre-wrap leading-relaxed" />
+                            <AiCaptionPickerModal
+                              isOpen={isAiCaptionOpen}
+                              onClose={() => setIsAiCaptionOpen(false)}
+                              onSelectCaption={(text) => setCalendarForm((prev: any) => ({ ...prev, caption: text }))}
+                              initialScript={
+                                [calendarForm.topic, calendarForm.concept]
+                                  .filter((v) => v && String(v).trim() && String(v).trim() !== "Not Required")
+                                  .join(" — ")
+                              }
+                              initialImageUrl={
+                                [calendarForm.finalPostLink, calendarForm.thumbnailLink]
+                                  .find((v) => typeof v === "string" && /^https?:\/\//i.test(v.trim())) || ""
+                              }
+                            />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
                             <div>

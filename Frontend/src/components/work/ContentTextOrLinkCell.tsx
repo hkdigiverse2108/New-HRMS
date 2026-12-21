@@ -15,6 +15,7 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
+import { AiCaptionPickerModal } from "./AiCaptionPickerModal";
 
 function safeFormat(dateStr: string | undefined | null, fmt: string, fallback = "-") {
   if (!dateStr) return fallback;
@@ -138,6 +139,7 @@ export function ContentTextOrLinkCell({
   const [draftText, setDraftText] = useState(value || "");
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isAiCaptionOpen, setIsAiCaptionOpen] = useState(false);
 
   const isUrl = useMemo(() => isLikelyUrl(value), [value]);
   const isNotRequired = useMemo(
@@ -555,6 +557,16 @@ export function ContentTextOrLinkCell({
                     >
                       ✂️ Trim Outer Spaces
                     </button>
+                    {field === "caption" && (
+                      <button
+                        type="button"
+                        onClick={() => setIsAiCaptionOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-xs font-bold cursor-pointer transition"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>AI Caption (3 AIs)</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -586,6 +598,22 @@ export function ContentTextOrLinkCell({
           </div>
         </DialogContent>
       </Dialog>
+      {field === "caption" && (
+        <AiCaptionPickerModal
+          isOpen={isAiCaptionOpen}
+          onClose={() => setIsAiCaptionOpen(false)}
+          onSelectCaption={(text) => setDraftText(text)}
+          initialScript={
+            [item?.topic, item?.concept]
+              .filter((v) => v && String(v).trim() && String(v).trim() !== "Not Required")
+              .join(" — ")
+          }
+          initialImageUrl={
+            [item?.finalPostLink, item?.thumbnailLink]
+              .find((v) => typeof v === "string" && /^https?:\/\//i.test(v.trim())) || ""
+          }
+        />
+      )}
     </>
   );
 }
