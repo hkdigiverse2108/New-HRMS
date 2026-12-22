@@ -394,6 +394,58 @@ class ContentService:
         db = get_database()
         task_col = db["tasks"]
 
+        def _normalize_issue_stage(role_or_subcat: str) -> str:
+            s = (role_or_subcat or "").strip().lower()
+            if "script" in s: return "Script"
+            if "shoot" in s or "video" in s: return "Shoot"
+            if "edit" in s or "reel" in s: return "Editing"
+            if "post" in s and "graphic" in s: return "Post/Graphics"
+            if "graphic" in s: return "Post/Graphics"
+            if "posting" in s or "publish" in s: return "Posting"
+            if "caption" in s: return "Caption"
+            if "thumb" in s: return "Thumbnail"
+            if "approval" in s or "brand" in s or "qc" in s: return "Approval"
+            return (role_or_subcat or "").strip().title() or "General"
+
+        # Pre-compute which stages currently have an active Client Issue / Pending issue
+        raw_issues_pre = item_data.get("issues") or []
+        latest_pre_by_stage = {}
+        for idx, iss in enumerate(raw_issues_pre):
+            if isinstance(iss, str):
+                is_url = iss.startswith("http://") or iss.startswith("https://")
+                iss_lower = iss.strip().lower()
+                role_guess = "Posting" if is_url else "Shoot"
+                if not is_url:
+                    if "edit" in iss_lower: role_guess = "Editing"
+                    elif "shoot" in iss_lower: role_guess = "Shoot"
+                    elif "script" in iss_lower: role_guess = "Script"
+                    elif "thumb" in iss_lower: role_guess = "Thumbnail"
+                    elif "caption" in iss_lower: role_guess = "Caption"
+                    elif "post" in iss_lower: role_guess = "Posting"
+                is_ignorable = is_url or iss_lower in ["done", "completed", "resolved", "schedule", "scheduled", "ok", "okay"]
+                latest_pre_by_stage[_normalize_issue_stage(role_guess)] = {
+                    "text": iss,
+                    "issueType": "normal" if is_ignorable else "client_issue",
+                    "isClientIssue": not is_ignorable,
+                    "isPending": False,
+                }
+            elif isinstance(iss, dict):
+                stg = _normalize_issue_stage(iss.get("role") or iss.get("sub_category") or "Shoot")
+                latest_pre_by_stage[stg] = iss
+
+        active_issue_stages = set()
+        for stg, iss in latest_pre_by_stage.items():
+            itype = iss.get("issueType")
+            is_active = (
+                itype in ("client_issue", "pending")
+                or (itype is None and (iss.get("isClientIssue") is True or iss.get("isPending") is True))
+            )
+            clean_txt = str(iss.get("text") or "").strip().lower()
+            if clean_txt in ["done", "completed", "resolved", "schedule", "scheduled", "ok", "okay"]:
+                is_active = False
+            if is_active:
+                active_issue_stages.add(stg)
+
         for role, mapping in roles_mapping.items():
             # If stage is Not Required, DELETE any existing task and DO NOT create any new task!
             if _is_role_not_required(role):
@@ -411,6 +463,28 @@ class ContentService:
                     {"$set": {"is_deleted": True, "updated_at": datetime.utcnow()}}
                 )
                 continue
+
+            is_completed = mapping["is_completed"](item_data)
+            stage_subcat = role_to_subcat.get(role, "")
+            is_blocked_by_issue = (
+                not is_completed
+                and (
+                    stage_subcat in active_issue_stages
+                    or (role == "posting_publisher" and len(active_issue_stages) > 0)
+                )
+            )
+            if is_blocked_by_issue:
+                # Suppress active Todo task while this stage (or Posting blocked by any CC issue) has an open Client Issue / Pending issue
+                await task_col.update_many(
+                    {
+                        "content_item_id": str(item_id),
+                        "creative_role": role,
+                        "is_deleted": False,
+                        "status": {"$nin": ["completed", "done"]},
+                    },
+                    {"$set": {"is_deleted": True, "updated_at": datetime.utcnow()}}
+                )
+                continue
                 
             date_val = item_data
             for key in mapping["date_field"]:
@@ -424,9 +498,7 @@ class ContentService:
                 date_str = date_val.split("T")[0]
             elif hasattr(date_val, "isoformat"):
                 date_str = date_val.isoformat().split("T")[0]
-            
-            is_completed = mapping["is_completed"](item_data)
-            
+
             # Find all active tasks for this content item and role (regardless of status)
             tasks_cursor = task_col.find({
                 "content_item_id": str(item_id),
