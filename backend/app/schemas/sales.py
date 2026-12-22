@@ -62,6 +62,8 @@ class LeadBase(BaseModel):
     incentive_split: Optional[List[Dict[str, Any]]] = Field(default=None, alias="incentiveSplit")
     project_handoff_notes: Optional[str] = Field(default=None, alias="projectHandoffNotes")
     stage_history: Optional[List[Dict[str, Any]]] = Field(default=None, alias="stageHistory")
+    payment_screenshot: Optional[str] = Field(default=None, alias="paymentScreenshot")
+    payment_verified: Optional[bool] = Field(default=None, alias="paymentVerified")
 
     class Config:
         populate_by_name = True
@@ -113,6 +115,8 @@ class LeadUpdate(BaseModel):
     incentive_split: Optional[List[Dict[str, Any]]] = Field(default=None, alias="incentiveSplit")
     project_handoff_notes: Optional[str] = Field(default=None, alias="projectHandoffNotes")
     stage_history: Optional[List[Dict[str, Any]]] = Field(default=None, alias="stageHistory")
+    payment_screenshot: Optional[str] = Field(default=None, alias="paymentScreenshot")
+    payment_verified: Optional[bool] = Field(default=None, alias="paymentVerified")
 
     class Config:
         populate_by_name = True

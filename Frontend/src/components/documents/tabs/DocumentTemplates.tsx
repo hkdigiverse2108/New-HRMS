@@ -1505,12 +1505,27 @@ export function DocumentTemplates() {
           font-size: 0.95rem !important; font-weight: 700 !important;
           margin: 0.55rem 0 0.25rem !important; color: #0f172a !important; line-height: 1.4 !important;
         }
-        .a4-quill-editor .ql-editor ul, .document-preview-body ul,
+        .a4-quill-editor .ql-editor ul, .document-preview-body ul {
+          list-style-type: disc !important;
+          margin: 0.25rem 0 0.45rem !important;
+          padding-left: 1.5rem !important;
+        }
         .a4-quill-editor .ql-editor ol, .document-preview-body ol {
-          margin: 0.2rem 0 0.35rem !important; padding-left: 1.25rem !important;
+          list-style-type: decimal !important;
+          margin: 0.25rem 0 0.45rem !important;
+          padding-left: 1.5rem !important;
         }
         .a4-quill-editor .ql-editor li, .document-preview-body li {
-          margin-bottom: 0.15rem !important; font-size: 10pt !important; line-height: 1.4 !important;
+          display: list-item !important;
+          margin-bottom: 0.18rem !important;
+          font-size: 10pt !important;
+          line-height: 1.45 !important;
+        }
+        .a4-quill-editor .ql-editor li[data-list="bullet"], .document-preview-body li[data-list="bullet"] {
+          list-style-type: disc !important;
+        }
+        .a4-quill-editor .ql-editor li[data-list="ordered"], .document-preview-body li[data-list="ordered"] {
+          list-style-type: decimal !important;
         }
         .a4-quill-editor .ql-editor a, .document-preview-body a {
           color: #0284c7 !important; text-decoration: underline !important;

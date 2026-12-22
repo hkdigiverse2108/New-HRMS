@@ -826,6 +826,25 @@ export function CreateInvoice({
       return;
     }
 
+    if (!isDraft && services.length > 0) {
+      for (const item of items) {
+        const desc = (item.description || "").trim().toLowerCase();
+        if (!desc) continue;
+        const matched = services.find((s) => s.description.trim().toLowerCase() === desc);
+        if (!matched) continue;
+        const qty = Number(item.qty) || 1;
+        const unitEffective = qty > 0 ? (Number(item.amount) || 0) / qty : Number(item.rate) || 0;
+        if (matched.min_price && matched.min_price > 0 && unitEffective < matched.min_price) {
+          toast.error(`"${matched.description}" cannot be below minimum price ₹${matched.min_price.toLocaleString("en-IN")}`);
+          return;
+        }
+        if (matched.max_price && matched.max_price > 0 && unitEffective > matched.max_price) {
+          toast.error(`"${matched.description}" cannot exceed maximum price ₹${matched.max_price.toLocaleString("en-IN")}`);
+          return;
+        }
+      }
+    }
+
     const client = clients.find((c) => String(c._id || c.id) === selectedClientId);
     const clientName = client
       ? client.company_name || client.contact_person_name || client.name

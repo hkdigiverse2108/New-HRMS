@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Plus, LayoutGrid, Table2, Clock } from "lucide-react";
+import { Plus, LayoutGrid, Table2, Clock, FileText, Upload, X, ExternalLink, Loader2 } from "lucide-react";
 import { SearchInput } from "@/components/common/SearchInput";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 import { formatCurrency, type Lead } from "./sales-data";
 import { useSales } from "./SalesContext";
 import { SearchableSelect } from "@/components/ui/select";
@@ -19,7 +20,8 @@ function leadAmount(l: any): number {
   return 0;
 }
 
-function DealCard({ lead }: { lead: any }) {
+function DealCard({ lead, onOpenQuotation }: { lead: any; onOpenQuotation: (lead: any) => void }) {
+  const qNum = lead.quotationTitle || lead.quotation_title;
   return (
     <div
       draggable
@@ -35,13 +37,27 @@ function DealCard({ lead }: { lead: any }) {
         <span className="text-xs font-medium text-muted-foreground truncate min-w-0">{lead.owner || ""}</span>
         <span className="text-xs font-bold text-emerald-700">{formatCurrency(leadAmount(lead))}</span>
       </div>
+      <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-1.5">
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onOpenQuotation(lead); }}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-bold cursor-pointer truncate max-w-[160px]"
+          title={qNum ? `Linked: ${qNum}` : "Link or Create Quotation"}
+        >
+          <FileText className="w-2.5 h-2.5 shrink-0" />
+          <span className="truncate">{qNum || "Link Quotation"}</span>
+        </button>
+        {(lead.paymentScreenshot || lead.payment_screenshot) && (
+          <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">Paid Proof ✓</span>
+        )}
+      </div>
     </div>
   );
 }
 
 /* ─── Kanban Column ────────────────────────────────────────────────────── */
 
-function KanbanColumn({ stage, color, items, onDropCard }: { stage: string; color: string; items: Lead[]; onDropCard: (id: string, stage: string) => void }) {
+function KanbanColumn({ stage, color, items, onDropCard, onOpenQuotation }: { stage: string; color: string; items: Lead[]; onDropCard: (id: string, stage: string) => void; onOpenQuotation: (lead: any) => void }) {
   const total = items.reduce((s, l) => s + leadAmount(l), 0);
   return (
     <div
@@ -65,7 +81,7 @@ function KanbanColumn({ stage, color, items, onDropCard }: { stage: string; colo
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-3" style={{ maxHeight: "calc(100dvh - 320px)" }}>
         {items.map((lead: any) => (
-          <DealCard key={lead.id || lead._id} lead={lead} />
+          <DealCard key={lead.id || lead._id} lead={lead} onOpenQuotation={onOpenQuotation} />
         ))}
         {items.length === 0 && (
           <p className="py-6 text-center text-xs text-muted-foreground">No deals</p>
@@ -228,6 +244,44 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "this_month" | "last_month">("all");
+  const [quoteModalLead, setQuoteModalLead] = useState<any | null>(null);
+  const [quotations, setQuotations] = useState<any[]>([]);
+  const [loadingQuotes, setLoadingQuotes] = useState(false);
+  const [quoteSearch, setQuoteSearch] = useState("");
+  const [wonUploadState, setWonUploadState] = useState<{ leadId: string; stage: string; company: string } | null>(null);
+  const [wonScreenshotUrl, setWonScreenshotUrl] = useState("");
+  const [uploadingShot, setUploadingShot] = useState(false);
+
+  const openQuotationModal = async (lead: any) => {
+    setQuoteModalLead(lead);
+    setQuoteSearch("");
+    setLoadingQuotes(true);
+    try {
+      const res: any = await api.get("/quotations?limit=100", { showLoader: false, showErrorToast: false });
+      const list = Array.isArray(res) ? res : (res?.data || []);
+      setQuotations(list);
+    } catch {
+      setQuotations([]);
+    } finally {
+      setLoadingQuotes(false);
+    }
+  };
+
+  const handleLinkQuotation = async (q: any) => {
+    if (!quoteModalLead) return;
+    const lid = quoteModalLead.id || quoteModalLead._id;
+    const qVal = Number(q.grand_total ?? q.total_amount ?? q.total ?? 0);
+    const qTitle = `${q.quotation_number || "Quotation"} (${q.client_name || ""})`.trim();
+    await updateLead(lid, {
+      quotationId: String(q.id || q._id),
+      quotationTitle: qTitle,
+      quotationValue: qVal,
+      dealValue: qVal || undefined,
+      expectedIncome: qVal || undefined,
+    } as any);
+    toast.success(`Linked ${q.quotation_number || "Quotation"} (₹${qVal.toLocaleString("en-IN")})`);
+    setQuoteModalLead(null);
+  };
 
   const availableCategories = useMemo(() => {
     const fromSettings = (salesSettings?.categories || []).map((c: any) => c.name).filter(Boolean);
@@ -239,6 +293,12 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
   }, [salesSettings, leads]);
 
   const handleStageChange = async (id: string, newStage: string) => {
+    const leadObj: any = leads.find((l: any) => (l.id || l._id) === id);
+    if (newStage.toLowerCase().includes("won") && !leadObj?.paymentScreenshot && !leadObj?.payment_screenshot) {
+      setWonScreenshotUrl("");
+      setWonUploadState({ leadId: id, stage: newStage, company: leadObj?.company || "Client" });
+      return;
+    }
     const updated = await updateLead(id, { stage: newStage, status: newStage } as any);
     if (updated) {
       toast.success("Stage updated", { description: `Lead moved to ${newStage}` });
@@ -267,17 +327,35 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
     });
   }, [search, leads, categoryFilter, sourceFilter, dateFilter]);
 
-  // Active stages = settings order; unknown/legacy lead stages fall back to first stage (no junk columns)
+  // Active stages = settings order; resolve aliases (Lost <-> Client Lost, Won <-> Client Won) so lost/won leads never fall back to New Lead
   const activeStages = useMemo(() => {
-    return stages.filter(Boolean);
+    const list = stages.filter(Boolean);
+    if (!list.some((s) => s.toLowerCase().includes("lost"))) list.push("Client Lost");
+    return list;
   }, [stages]);
 
   const grouped = useMemo(() => {
     const map: Record<string, Lead[]> = {};
     for (const s of activeStages) map[s] = [];
     const fallback = activeStages[0] || "New Lead";
+    const resolveStageKey = (rawStage: string): string => {
+      if (!rawStage) return fallback;
+      const exact = activeStages.find((s) => s === rawStage);
+      if (exact) return exact;
+      const low = rawStage.trim().toLowerCase();
+      const ci = activeStages.find((s) => s.trim().toLowerCase() === low);
+      if (ci) return ci;
+      if (low.includes("lost")) {
+        return activeStages.find((s) => s.toLowerCase().includes("lost")) || fallback;
+      }
+      if (low.includes("won")) {
+        return activeStages.find((s) => s.toLowerCase().includes("won")) || fallback;
+      }
+      return fallback;
+    };
     for (const l of filtered) {
-      const key = (l.stage && activeStages.includes(l.stage)) ? l.stage : fallback;
+      const raw = (l.stage || l.status || "").trim();
+      const key = resolveStageKey(raw);
       if (!map[key]) {
         map[key] = [];
       }
@@ -368,6 +446,7 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
                 color={color}
                 items={grouped[stage] || []}
                 onDropCard={handleStageChange}
+                onOpenQuotation={openQuotationModal}
               />
             );
           })}
@@ -379,6 +458,146 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
       {view === "timeline" && (
         <div className="rounded-2xl border border-border bg-card p-6">
           <TimelineView data={filtered} />
+        </div>
+      )}
+
+      {/* Quotation Linker / Redirect Modal */}
+      {quoteModalLead && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-border bg-background shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/20">
+              <div>
+                <h3 className="text-sm font-black text-foreground">Link / Create Quotation</h3>
+                <p className="text-[11px] text-muted-foreground">{quoteModalLead.company}</p>
+              </div>
+              <button type="button" onClick={() => setQuoteModalLead(null)} className="p-1.5 rounded-lg hover:bg-muted cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={quoteSearch}
+                  onChange={(e) => setQuoteSearch(e.target.value)}
+                  placeholder="Search quotation number or client..."
+                  className="flex-1 px-3 h-9 rounded-xl border border-border bg-muted/30 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteModalLead(null);
+                    onAction?.("/work/quotations");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Create / Open Quotations
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto space-y-2">
+                {loadingQuotes ? (
+                  <p className="text-center py-6 text-xs text-muted-foreground">Loading quotations...</p>
+                ) : quotations.filter((q) => {
+                  const s = quoteSearch.trim().toLowerCase();
+                  if (!s) return true;
+                  return String(q.quotation_number || "").toLowerCase().includes(s) || String(q.client_name || "").toLowerCase().includes(s);
+                }).length === 0 ? (
+                  <p className="text-center py-6 text-xs text-muted-foreground">No quotations found.</p>
+                ) : (
+                  quotations
+                    .filter((q) => {
+                      const s = quoteSearch.trim().toLowerCase();
+                      if (!s) return true;
+                      return String(q.quotation_number || "").toLowerCase().includes(s) || String(q.client_name || "").toLowerCase().includes(s);
+                    })
+                    .map((q) => (
+                      <div key={q.id || q._id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40">
+                        <div>
+                          <div className="text-xs font-bold text-foreground">{q.quotation_number || "Quotation"} • {q.client_name || "-"}</div>
+                          <div className="text-[11px] text-muted-foreground">Status: {q.status || "Draft"} • ₹{Number(q.grand_total ?? q.total_amount ?? 0).toLocaleString("en-IN")}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleLinkQuotation(q)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Select
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Payment Screenshot Modal when moving to Won */}
+      {wonUploadState && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-background shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-emerald-500/10">
+              <div>
+                <h3 className="text-sm font-black text-foreground">Payment Screenshot Required</h3>
+                <p className="text-[11px] text-muted-foreground">Upload payment proof before marking {wonUploadState.company} as {wonUploadState.stage}</p>
+              </div>
+              <button type="button" onClick={() => setWonUploadState(null)} className="p-1.5 rounded-lg hover:bg-muted cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-border hover:border-primary/50 bg-muted/20 cursor-pointer">
+                {uploadingShot ? <Loader2 className="w-6 h-6 animate-spin text-primary" /> : <Upload className="w-6 h-6 text-primary" />}
+                <span className="text-xs font-bold text-foreground">
+                  {wonScreenshotUrl ? "Screenshot uploaded ✓ (Click to replace)" : "Click to upload payment screenshot"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setUploadingShot(true);
+                    try {
+                      const fd = new FormData();
+                      fd.append("file", f);
+                      const res: any = await api.post("/chat/upload", fd);
+                      if (res?.url) {
+                        setWonScreenshotUrl(res.url);
+                        toast.success("Payment screenshot uploaded!");
+                      }
+                    } catch (err: any) {
+                      toast.error(err?.message || "Upload failed");
+                    } finally {
+                      setUploadingShot(false);
+                    }
+                  }}
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setWonUploadState(null)} className="px-4 py-2 rounded-xl border border-border text-xs font-bold cursor-pointer">Cancel</button>
+                <button
+                  type="button"
+                  disabled={!wonScreenshotUrl || uploadingShot}
+                  onClick={async () => {
+                    const updated = await updateLead(wonUploadState.leadId, {
+                      stage: wonUploadState.stage,
+                      status: wonUploadState.stage,
+                      paymentScreenshot: wonScreenshotUrl,
+                    } as any);
+                    if (updated) {
+                      toast.success(`Marked ${wonUploadState.company} as ${wonUploadState.stage} with payment proof!`);
+                    }
+                    setWonUploadState(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  Confirm &amp; Mark Won
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -188,11 +188,22 @@ async def delete_project(project_id: str, current_user: dict = Depends(get_curre
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to delete project")
     await clear_pattern("projects:*")
 
+def _can_archive_project(current_user: dict) -> bool:
+    work = current_user.get("work_details") or {}
+    role = str(work.get("system_role") or current_user.get("role") or "").strip().lower()
+    dept = str(work.get("department") or "").strip().lower()
+    desig = str(work.get("designation") or "").strip().lower()
+    return (
+        role in ["admin", "superadmin", "subadmin", "hr", "finance"]
+        or dept in ["hr", "human resources", "finance"]
+        or "finance" in desig
+    )
+
+
 @router.post("/{project_id}/archive", response_model=ProjectResponse, response_model_exclude_none=True)
 async def archive_project(project_id: str, status: Optional[bool] = Query(None), current_user: dict = Depends(get_current_employee)):
-    role = str(current_user.get("work_details", {}).get("system_role") or current_user.get("role") or "").strip().lower()
-    if role not in ["admin", "superadmin", "subadmin"]:
-        raise HTTPException(status_code=403, detail="Only administration can archive or unarchive projects.")
+    if not _can_archive_project(current_user):
+        raise HTTPException(status_code=403, detail="Only Administration, HR, or Finance can archive or unarchive projects.")
     item = await ProjectService.get_project_by_id(project_id)
     if not item or item.get("is_deleted"):
         raise HTTPException(status_code=404, detail="Project not found")
@@ -205,9 +216,8 @@ async def archive_project(project_id: str, status: Optional[bool] = Query(None),
 
 @router.post("/{project_id}/unarchive", response_model=ProjectResponse, response_model_exclude_none=True)
 async def unarchive_project(project_id: str, current_user: dict = Depends(get_current_employee)):
-    role = str(current_user.get("work_details", {}).get("system_role") or current_user.get("role") or "").strip().lower()
-    if role not in ["admin", "superadmin", "subadmin"]:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only administration can archive or unarchive projects.")
+    if not _can_archive_project(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Administration, HR, or Finance can archive or unarchive projects.")
     item = await ProjectService.get_project_by_id(project_id)
     if not item or item.get("is_deleted"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")

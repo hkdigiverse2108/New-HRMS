@@ -6,6 +6,10 @@ export interface InvoiceService {
   description: string;
   sac: string;
   rate: number;
+  /** Minimum allowed selling price */
+  min_price?: number | undefined;
+  /** Maximum allowed selling price */
+  max_price?: number | undefined;
   /** Discount in percent */
   discount: number;
   /** Discount in rupees per unit */
@@ -19,7 +23,7 @@ export interface InvoiceService {
 
 export type InvoiceServiceInput = Pick<
   InvoiceService,
-  "description" | "sac" | "rate" | "discount" | "discount_amount" | "discount_type"
+  "description" | "sac" | "rate" | "min_price" | "max_price" | "discount" | "discount_amount" | "discount_type"
 >;
 
 export const fetchInvoiceServices = () =>
@@ -42,6 +46,8 @@ export interface ServiceFormState {
   description: string;
   sac: string;
   rate: string;
+  minPrice: string;
+  maxPrice: string;
   discountPercent: string;
   discountAmount: string;
   /** Which discount box was typed in last; the other one is calculated from it */
@@ -52,6 +58,8 @@ export const EMPTY_SERVICE_FORM: ServiceFormState = {
   description: "",
   sac: "",
   rate: "",
+  minPrice: "",
+  maxPrice: "",
   discountPercent: "",
   discountAmount: "",
   discountType: "amount",
@@ -63,6 +71,8 @@ export const formFromService = (s: InvoiceService): ServiceFormState => ({
   description: s.description,
   sac: s.sac || "",
   rate: String(s.rate),
+  minPrice: show(s.min_price || 0),
+  maxPrice: show(s.max_price || 0),
   discountPercent: show(s.discount),
   discountAmount: show(s.discount_amount),
   discountType: s.discount_type || "amount",
@@ -91,6 +101,8 @@ export const payloadFromForm = (form: ServiceFormState): InvoiceServiceInput => 
   description: form.description.trim(),
   sac: form.sac.trim(),
   rate: parseFloat(form.rate) || 0,
+  min_price: parseFloat(form.minPrice) || 0,
+  max_price: parseFloat(form.maxPrice) || 0,
   discount: parseFloat(form.discountPercent) || 0,
   discount_amount: parseFloat(form.discountAmount) || 0,
   discount_type: form.discountType,

@@ -76,6 +76,30 @@ export function ServiceFormFields({
           className={inputClass}
         />
       </div>
+      <div>
+        <label className={labelClass}>Min Price (₹) (Sales Floor)</label>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={form.minPrice}
+          onChange={(e) => onChange({ ...form, minPrice: e.target.value })}
+          placeholder="0.00"
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label className={labelClass}>Max Price (₹) (Sales Cap)</label>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={form.maxPrice}
+          onChange={(e) => onChange({ ...form, maxPrice: e.target.value })}
+          placeholder="0.00"
+          className={inputClass}
+        />
+      </div>
     </div>
   );
 }

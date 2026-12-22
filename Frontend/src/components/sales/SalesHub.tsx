@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { 
   LayoutDashboard, 
@@ -8,11 +8,15 @@ import {
   BarChart3, 
   Trophy, 
   FileText, 
-  SlidersHorizontal 
+  SlidersHorizontal,
+  Briefcase,
+  X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isUserAdmin, hasModulePermission } from "@/lib/permissions";
+import { fetchInvoiceServices, InvoiceService } from "@/lib/invoice-services";
+import { ServicesCatalogCard } from "@/components/admin/settings/ServicesCatalogCard";
 import { SalesDashboard } from "./SalesDashboard";
 import { SalesPipeline } from "./SalesPipeline";
 import { SalesLeads } from "./SalesLeads";
@@ -69,6 +73,22 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
     `salesHub.${initialTab}`,
     defaultTab
   );
+  const [isPricingOpen, setIsPricingOpen] = useState(false);
+  const [liveServices, setLiveServices] = useState<InvoiceService[]>([]);
+  const [loadingServices, setLoadingServices] = useState(false);
+
+  const openPricingModal = async () => {
+    setIsPricingOpen(true);
+    setLoadingServices(true);
+    try {
+      const list = await fetchInvoiceServices();
+      setLiveServices(list || []);
+    } catch {
+      setLiveServices([]);
+    } finally {
+      setLoadingServices(false);
+    }
+  };
 
   // If activeTab is ever not in visibleTabs, reset to first valid tab
   useEffect(() => {
@@ -103,6 +123,16 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openPricingModal}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-xs font-bold cursor-pointer transition shrink-0"
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>Services &amp; Pricing</span>
+          </button>
+
         {/* Tab Pills: ONLY show if user has access to MORE THAN 1 tab */}
         {visibleTabs.length > 1 && (
           <div ref={tabBarRef} className="relative flex items-center gap-1 overflow-x-auto max-w-full scrollbar-none bg-muted/60 p-1 rounded-xl border border-border/60">
@@ -135,7 +165,65 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
             })}
           </div>
         )}
+        </div>
       </div>
+
+      {/* Live Services & Min-Max Pricing Modal */}
+      {isPricingOpen && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-border bg-background shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/20">
+              <div className="flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-primary" />
+                <h3 className="text-sm font-black text-foreground">Live Services &amp; Min–Max Pricing</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPricingOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              {isAdmin ? (
+                <ServicesCatalogCard />
+              ) : loadingServices ? (
+                <p className="text-center py-8 text-xs text-muted-foreground">Loading live services...</p>
+              ) : liveServices.length === 0 ? (
+                <p className="text-center py-8 text-xs text-muted-foreground">No services configured yet.</p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-border/60">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-muted/30 text-[10px] font-black uppercase text-muted-foreground border-b border-border/50">
+                      <tr>
+                        <th className="px-4 py-3">Service / Package</th>
+                        <th className="px-4 py-3 text-right">Standard Rate</th>
+                        <th className="px-4 py-3 text-right">Min Price (Floor)</th>
+                        <th className="px-4 py-3 text-right">Max Price (Cap)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/30">
+                      {liveServices.map((s) => (
+                        <tr key={s._id} className="hover:bg-muted/10">
+                          <td className="px-4 py-3 font-bold text-foreground">{s.description}</td>
+                          <td className="px-4 py-3 text-right font-mono">₹{Number(s.rate || 0).toLocaleString("en-IN")}</td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-amber-600">
+                            {s.min_price ? `₹${Number(s.min_price).toLocaleString("en-IN")}` : "-"}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
+                            {s.max_price ? `₹${Number(s.max_price).toLocaleString("en-IN")}` : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tab Contents: Render only if the tab is permitted */}
       <div className="min-w-0">

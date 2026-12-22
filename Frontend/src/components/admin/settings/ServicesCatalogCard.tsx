@@ -62,6 +62,10 @@ export function ServicesCatalogCard({ className }: { className?: string }) {
       toast.error("Discount cannot be more than the rate");
       return;
     }
+    if ((payload.max_price || 0) > 0 && (payload.min_price || 0) > (payload.max_price || 0)) {
+      toast.error("Min Price cannot be greater than Max Price");
+      return;
+    }
     try {
       setIsSaving(true);
       if (editing && editing !== "new") {
@@ -132,6 +136,7 @@ export function ServicesCatalogCard({ className }: { className?: string }) {
                 <th className="px-5 py-3.5">Item Description</th>
                 <th className="px-5 py-3.5 w-28">SAC</th>
                 <th className="px-5 py-3.5 w-36 text-right">Rate</th>
+                <th className="px-5 py-3.5 w-44 text-right">Min – Max (Sales)</th>
                 <th className="px-5 py-3.5 w-36 text-right">Discount Amount</th>
                 <th className="px-5 py-3.5 w-32 text-right">Discount %</th>
                 <th className="px-5 py-3.5 w-36 text-right">Amount</th>
@@ -149,6 +154,9 @@ export function ServicesCatalogCard({ className }: { className?: string }) {
                   </td>
                   <td className="px-5 py-3.5 text-sm font-medium text-foreground">{s.sac || "-"}</td>
                   <td className="px-5 py-3.5 text-sm font-semibold text-foreground text-right tabular-nums">{inr(s.rate)}</td>
+                  <td className="px-5 py-3.5 text-xs font-bold text-primary text-right tabular-nums">
+                    {(s.min_price || s.max_price) ? `${inr(s.min_price || 0)} – ${s.max_price ? inr(s.max_price) : "∞"}` : "-"}
+                  </td>
                   <td className="px-5 py-3.5 text-sm font-semibold text-foreground text-right tabular-nums">{s.discount_amount ? inr(s.discount_amount) : "-"}</td>
                   <td className="px-5 py-3.5 text-sm font-semibold text-foreground text-right tabular-nums">{s.discount ? `${s.discount}%` : "-"}</td>
                   <td className="px-5 py-3.5 text-sm font-black text-foreground text-right tabular-nums">{inr(s.amount)}</td>

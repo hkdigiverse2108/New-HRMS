@@ -145,6 +145,8 @@ class PaymentEntry(BaseModel):
     work_to: Optional[str] = None
     next_reminder: Optional[str] = None
     note: Optional[str] = None
+    services: Optional[list[str]] = None
+    assigned_to: Optional[str] = None
     created_by: Optional[str] = None
 
 class DateRangeEntry(BaseModel):

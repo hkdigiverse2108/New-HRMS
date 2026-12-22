@@ -2454,7 +2454,8 @@ export function Projects({ isNew }: { isNew?: boolean }) {
 
     if (
       uRole === "admin" || uRole === "superadmin" || uRole === "hr" || uDept === "hr" || uDesig.includes("hr") ||
-      uDept.includes("operation") || uRole.includes("operation") || uDesig.includes("operation")
+      uDept.includes("operation") || uRole.includes("operation") || uDesig.includes("operation") ||
+      uDept.includes("finance") || uRole.includes("finance") || uDesig.includes("finance")
     ) {
       return true;
     }
@@ -3796,6 +3797,7 @@ export function Projects({ isNew }: { isNew?: boolean }) {
     onboardingDate: new Date().toISOString().split('T')[0] || "",
   };
   const [newClientFormData, setNewClientFormData] = useState(defaultClientForm);
+  const [approvedInvoices, setApprovedInvoices] = useState<any[]>([]);
 
   const handleClientFormChange = (field: string, value: any, isEdit: boolean = false) => {
     if (isEdit) {
@@ -4854,6 +4856,8 @@ export function Projects({ isNew }: { isNew?: boolean }) {
       work_to: e.work_to || undefined,
       next_reminder: e.next_reminder || undefined,
       note: e.note || undefined,
+      services: (e as any).services || undefined,
+      assigned_to: (e as any).assigned_to || undefined,
     })),
   });
   const handleSavePayment = async (proj: Project, cliName: string) => {
@@ -5467,6 +5471,21 @@ export function Projects({ isNew }: { isNew?: boolean }) {
     }
   };
 
+  const triggerArchiveWhatsApp = (projs: Project[], archive: boolean) => {
+    if (typeof window === "undefined") return;
+    const defaultHoldMsg = "⚠️ *Project On Hold*: Your project has been placed on hold due to pending payment. Our team will pause upcoming updates until payment is cleared. Please contact our Finance team.";
+    const defaultResumeMsg = "✅ *Project Resumed*: Payment received! Your project is now active again and our team is resuming regular updates.";
+    const msg = archive
+      ? (localStorage.getItem("hrms_wa_archive_msg") || defaultHoldMsg)
+      : (localStorage.getItem("hrms_wa_unarchive_msg") || defaultResumeMsg);
+    const link = projs.map((p) => (p as any).whatsappGroupLink || (p as any).whatsapp_group_link).find((u) => typeof u === "string" && u.trim());
+    if (link) {
+      navigator.clipboard?.writeText(msg).catch(() => {});
+      window.open(link, "_blank", "noopener,noreferrer");
+      toast.info(archive ? "Hold message copied & WhatsApp group opened!" : "Resume message copied & WhatsApp group opened!");
+    }
+  };
+
   const handleArchiveProject = async (project: Project, archive: boolean) => {
     try {
       if (archive) {
@@ -5476,6 +5495,28 @@ export function Projects({ isNew }: { isNew?: boolean }) {
         await api.post(`/projects/${project.id}/unarchive`);
         toast.success(`Project "${project.name}" restored to Active.`);
       }
+      triggerArchiveWhatsApp([project], archive);
+      await loadLiveData();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update project archive status");
+    }
+  };
+
+  const handleArchiveBrandProjects = async (group: any, archive: boolean) => {
+    const subProjects: Project[] = group?.subProjects?.length ? group.subProjects : (group?.primaryProject ? [group.primaryProject] : []);
+    if (subProjects.length === 0) return;
+    try {
+      await Promise.all(
+        subProjects.map((sp) =>
+          api.post(`/projects/${sp.id}/${archive ? "archive" : "unarchive"}`)
+        )
+      );
+      toast.success(
+        archive
+          ? `All ${subProjects.length} project(s) for "${group.displayName}" archived successfully.`
+          : `All ${subProjects.length} project(s) for "${group.displayName}" restored to Active.`
+      );
+      triggerArchiveWhatsApp(subProjects, archive);
       await loadLiveData();
     } catch (err: any) {
       toast.error(err?.message || "Failed to update project archive status");
@@ -16723,10 +16764,18 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleArchiveProject(group.primaryProject, !group.primaryProject.is_archived);
+                          if ((group.subProjects?.length || 0) <= 1) {
+                            handleArchiveProject(group.primaryProject, !group.primaryProject.is_archived);
+                          } else {
+                            handleArchiveBrandProjects(group, !group.primaryProject.is_archived);
+                          }
                         }}
                         className="p-1.5 rounded-lg border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                        title={group.primaryProject.is_archived ? "Restore to Active" : "Archive Project"}
+                        title={
+                          group.primaryProject.is_archived
+                            ? ((group.subProjects?.length || 0) <= 1 ? "Restore to Active" : `Restore all ${group.subProjects.length} projects`)
+                            : ((group.subProjects?.length || 0) <= 1 ? "Archive Project" : `Archive all ${group.subProjects.length} projects`)
+                        }
                       >
                         {group.primaryProject.is_archived ? (
                           <ArchiveRestore className="w-3.5 h-3.5 text-primary" />
@@ -17282,6 +17331,62 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                     <h3 className="text-lg font-black tracking-tight text-foreground flex items-center gap-2">
                       <User className="w-5 h-5 text-primary" /> General Information
                     </h3>
+                    <div className="p-3.5 rounded-2xl bg-primary/5 border border-primary/20 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-black text-primary uppercase tracking-wider">
+                          Select Approved Invoice / Bill (Auto-fill Client)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res: any = await api.get("/invoices?status=paid&limit=100", { showLoader: false, showErrorToast: false });
+                              const list = Array.isArray(res) ? res : (res?.data || []);
+                              setApprovedInvoices(list);
+                            } catch {
+                              setApprovedInvoices([]);
+                            }
+                          }}
+                          className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                        >
+                          Load Paid Invoices
+                        </button>
+                      </div>
+                      <select
+                        value={(newClientFormData as any).invoiceId || ""}
+                        onFocus={async () => {
+                          if (approvedInvoices.length === 0) {
+                            try {
+                              const res: any = await api.get("/invoices?status=paid&limit=100", { showLoader: false, showErrorToast: false });
+                              const list = Array.isArray(res) ? res : (res?.data || []);
+                              setApprovedInvoices(list);
+                            } catch {}
+                          }
+                        }}
+                        onChange={(e) => {
+                          const inv = approvedInvoices.find((x) => String(x._id || x.id) === e.target.value);
+                          if (!inv) return;
+                          setNewClientFormData((prev: any) => ({
+                            ...prev,
+                            invoiceId: String(inv._id || inv.id),
+                            name: inv.client_name || prev.name,
+                            companyName: inv.client_name || prev.companyName,
+                            phone: inv.client_phone || prev.phone,
+                            address: inv.client_address || prev.address,
+                            gstNumber: inv.client_gstin || prev.gstNumber,
+                          }));
+                          toast.success(`Loaded details from ${inv.invoice_number || "Invoice"}`);
+                        }}
+                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs font-semibold"
+                      >
+                        <option value="">-- Select Paid Invoice / Bill (auto-fills client) --</option>
+                        {approvedInvoices.map((inv) => (
+                          <option key={inv._id || inv.id} value={inv._id || inv.id}>
+                            {inv.invoice_number} — {inv.client_name || "Client"} (₹{Number(inv.grand_total || inv.total_amount || 0).toLocaleString("en-IN")})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <LogoUploadField
                       label="Client / Company Logo"
                       value={newClientFormData.logo}
@@ -17927,40 +18032,97 @@ export function Projects({ isNew }: { isNew?: boolean }) {
       />
 
       {/* Quick Outside Client Finance Modal */}
-      {quickFinanceClient && (
-        <ClientFinanceModal
-          isOpen={!!quickFinanceClient}
-          onClose={() => setQuickFinanceClient(null)}
-          clientName={quickFinanceClient.name}
-          companyName={quickFinanceClient.companyName}
-          payments={(() => {
-            const clientProjs = projects.filter(p => p.clientId === quickFinanceClient.id || p.id === quickFinanceClient.id || (quickFinanceClient.name && p.name.trim().toLowerCase() === quickFinanceClient.name.trim().toLowerCase()));
-            return clientProjs.flatMap(p => p.payments || []);
-          })()}
-          onSavePayment={async (newPay) => {
-            const clientProjs = projects.filter(p => p.clientId === quickFinanceClient.id || p.id === quickFinanceClient.id || (quickFinanceClient.name && p.name.trim().toLowerCase() === quickFinanceClient.name.trim().toLowerCase()));
-            const targetProj = clientProjs[0];
-            if (!targetProj) {
-              toast.error("Please create a project for this client first to record payments");
-              return;
-            }
-            const entry = {
-              id: `pay-${Date.now()}`,
-              date: newPay.date,
-              amount: newPay.amount,
-              work_from: newPay.work_from || "",
-              work_to: newPay.work_to || "",
-              next_reminder: newPay.next_reminder || "",
-              note: newPay.note || "",
-            };
-            const nextList = [...(targetProj.payments || []), entry];
-            await api.put(`/projects/${targetProj.id}`, { finance: { ...buildFinancePayload(targetProj), payments: nextList } });
-            await loadLiveData();
-            toast.success("Payment saved successfully");
-          }}
-          employees={assignableEmployees}
-        />
-      )}
+      {quickFinanceClient && (() => {
+        const clientProjs = projects.filter(p => p.clientId === quickFinanceClient.id || p.id === quickFinanceClient.id || (quickFinanceClient.name && p.name.trim().toLowerCase() === quickFinanceClient.name.trim().toLowerCase()));
+        const totalBudget = clientProjs.reduce((sum, p) => sum + parseMoney(p.budget), 0);
+        const allPayments = clientProjs.flatMap(p => p.payments || []);
+        const resolveFinanceAssignee = (proj: Project, preferredId?: string) => {
+          if (preferredId) return preferredId;
+          const finEmp = (employees || []).find((e: any) =>
+            String(e.department || "").toLowerCase() === "finance" ||
+            String(e.role || "").toLowerCase().includes("finance")
+          );
+          return finEmp?.id || proj.projectManagerId || "";
+        };
+        const createReminderTask = async (proj: Project, pay: any) => {
+          if (!pay.next_reminder) return;
+          const assigneeId = resolveFinanceAssignee(proj, pay.assigned_to);
+          if (!assigneeId) return;
+          const srvTxt = pay.services?.length ? ` (${pay.services.join(", ")})` : "";
+          await api.post("/tasks", {
+            title: `Payment Follow-up: ${quickFinanceClient.name}${srvTxt}`,
+            description: `Client payment follow-up due on ${pay.next_reminder} for ₹${Number(pay.amount || 0).toLocaleString("en-IN")}${pay.note ? ` — ${pay.note}` : ""}`,
+            assigned_to: assigneeId,
+            due_date: pay.next_reminder,
+            project_id: proj.id,
+            task_category: "Finance",
+          }, { showErrorToast: false }).catch(() => null);
+        };
+        return (
+          <ClientFinanceModal
+            isOpen={!!quickFinanceClient}
+            onClose={() => setQuickFinanceClient(null)}
+            clientName={quickFinanceClient.name}
+            companyName={quickFinanceClient.companyName}
+            totalBudget={totalBudget}
+            payments={allPayments}
+            followups={quickFollowupLogs}
+            onSavePayment={async (newPay) => {
+              const targetProj = clientProjs[0];
+              if (!targetProj) {
+                toast.error("Please create a project for this client first to record payments");
+                return;
+              }
+              const entry = {
+                id: `pay-${Date.now()}`,
+                date: newPay.date,
+                amount: newPay.amount,
+                work_from: newPay.work_from || "",
+                work_to: newPay.work_to || "",
+                next_reminder: newPay.next_reminder || "",
+                note: newPay.note || "",
+                services: newPay.services || [],
+                assigned_to: newPay.assigned_to || "",
+              };
+              const nextList = [...(targetProj.payments || []), entry];
+              await api.put(`/projects/${targetProj.id}`, { finance: { ...buildFinancePayload(targetProj), payments: nextList } });
+              await createReminderTask(targetProj, entry);
+              await loadLiveData();
+            }}
+            onUpdatePayment={async (paymentId, updatedPay) => {
+              const ownerProj = clientProjs.find(p => (p.payments || []).some(e => String(e.id) === String(paymentId))) || clientProjs[0];
+              if (!ownerProj) return;
+              const nextList = (ownerProj.payments || []).map(e =>
+                String(e.id) === String(paymentId)
+                  ? {
+                      ...e,
+                      date: updatedPay.date,
+                      amount: updatedPay.amount,
+                      work_from: updatedPay.work_from || "",
+                      work_to: updatedPay.work_to || "",
+                      next_reminder: updatedPay.next_reminder || "",
+                      note: updatedPay.note || "",
+                      services: updatedPay.services || [],
+                      assigned_to: updatedPay.assigned_to || "",
+                    }
+                  : e
+              );
+              await api.put(`/projects/${ownerProj.id}`, { finance: { ...buildFinancePayload(ownerProj), payments: nextList } });
+              await createReminderTask(ownerProj, updatedPay);
+              await loadLiveData();
+            }}
+            onDeletePayment={async (paymentId) => {
+              const ownerProj = clientProjs.find(p => (p.payments || []).some(e => String(e.id) === String(paymentId)));
+              if (!ownerProj) return;
+              const nextList = (ownerProj.payments || []).filter(e => String(e.id) !== String(paymentId));
+              await api.put(`/projects/${ownerProj.id}`, { finance: { ...buildFinancePayload(ownerProj), payments: nextList } });
+              await loadLiveData();
+              toast.success("Payment entry deleted");
+            }}
+            employees={assignableEmployees}
+          />
+        );
+      })()}
 
       {/* Quick Outside Client Follow-up Audit Logs Modal */}
       {quickFollowupClient && (

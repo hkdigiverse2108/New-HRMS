@@ -257,41 +257,45 @@ class DailyProgressService:
             }
             
             if t.get("status") == "completed":
-                # Check if completed today
+                # Check if completed on today (IST)
                 updated_at = t.get("updated_at")
                 if updated_at:
+                    from datetime import timezone, timedelta
+                    ist_tz = timezone(timedelta(hours=5, minutes=30))
                     if isinstance(updated_at, str):
                         try:
-                            comp_date = datetime.fromisoformat(updated_at.replace('Z', '+00:00')).date()
-                        except:
+                            dt_val = datetime.fromisoformat(updated_at.replace('Z', '+00:00'))
+                            if dt_val.tzinfo is not None:
+                                dt_val = dt_val.astimezone(ist_tz)
+                            comp_date = dt_val.date()
+                        except Exception:
                             comp_date = None
                     else:
-                        comp_date = updated_at.date() if hasattr(updated_at, 'date') else None
-                        
+                        comp_date = updated_at.astimezone(ist_tz).date() if getattr(updated_at, 'tzinfo', None) else (updated_at.date() if hasattr(updated_at, 'date') else None)
+
                     if comp_date == today:
                         completed_today_tasks.append(task_summary)
                 continue
-                
+
             due_date_str = t.get("due_date")
             if not due_date_str:
                 upcoming_tasks.append(task_summary)
                 continue
-                
+
             if isinstance(due_date_str, str):
                 try:
                     due_date = datetime.fromisoformat(due_date_str.replace('Z', '+00:00')).date()
-                except:
+                except Exception:
                     due_date = None
             else:
                 due_date = due_date_str.date() if hasattr(due_date_str, 'date') else due_date_str
-                
+
             if due_date:
-                if due_date < today:
-                    pending_tasks.append(task_summary)
-                elif due_date == today:
+                if due_date == today:
                     assigned_tasks.append(task_summary)
-                else:
+                elif due_date > today:
                     upcoming_tasks.append(task_summary)
+                # Do not dump historical overdue tasks (due_date < today) into daily progress
             else:
                 upcoming_tasks.append(task_summary)
         
@@ -339,37 +343,41 @@ class DailyProgressService:
             if t.get("status") == "completed":
                 updated_at = t.get("updated_at")
                 if updated_at:
+                    from datetime import timezone, timedelta
+                    ist_tz = timezone(timedelta(hours=5, minutes=30))
                     if isinstance(updated_at, str):
                         try:
-                            comp_date = datetime.fromisoformat(updated_at.replace('Z', '+00:00')).date()
-                        except:
+                            dt_val = datetime.fromisoformat(updated_at.replace('Z', '+00:00'))
+                            if dt_val.tzinfo is not None:
+                                dt_val = dt_val.astimezone(ist_tz)
+                            comp_date = dt_val.date()
+                        except Exception:
                             comp_date = None
                     else:
-                        comp_date = updated_at.date() if hasattr(updated_at, 'date') else None
+                        comp_date = updated_at.astimezone(ist_tz).date() if getattr(updated_at, 'tzinfo', None) else (updated_at.date() if hasattr(updated_at, 'date') else None)
                     if comp_date == target_date:
                         completed_today_tasks.append(task_summary)
                 continue
-                
+
             due_date_str = t.get("due_date")
             if not due_date_str:
                 upcoming_tasks.append(task_summary)
                 continue
-                
+
             if isinstance(due_date_str, str):
                 try:
                     due_date = datetime.fromisoformat(due_date_str.replace('Z', '+00:00')).date()
-                except:
+                except Exception:
                     due_date = None
             else:
                 due_date = due_date_str.date() if hasattr(due_date_str, 'date') else due_date_str
-                
+
             if due_date:
-                if due_date < target_date:
-                    pending_tasks.append(task_summary)
-                elif due_date == target_date:
+                if due_date == target_date:
                     assigned_tasks.append(task_summary)
-                else:
+                elif due_date > target_date:
                     upcoming_tasks.append(task_summary)
+                # Only include tasks for the selected target_date (not historical overdue tasks)
             else:
                 upcoming_tasks.append(task_summary)
                 

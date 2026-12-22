@@ -191,6 +191,9 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   const [newCustomKey, setNewCustomKey] = useState("");
   const [newCustomValue, setNewCustomValue] = useState("");
   const [showAddCustomField, setShowAddCustomField] = useState(false);
+  const [customBlankHtml, setCustomBlankHtml] = useState<string>("");
+  const customBlankRef = useRef<HTMLDivElement | null>(null);
+  const OTHER_BLANK_ID = "__other_blank__";
 
   // Letterhead State
   const [letterhead, setLetterhead] = useState<LetterheadConfig>(() => {
@@ -378,7 +381,20 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   }, [employees, templates, activeTabPath]);
 
   const selectedEmp = useMemo(() => employees.find((e) => e.id === selectedEmpId), [employees, selectedEmpId]);
-  const selectedTemp = useMemo(() => templates.find((t) => t.id === selectedTempId), [templates, selectedTempId]);
+  const selectedTemp = useMemo(() => {
+    if (selectedTempId === OTHER_BLANK_ID) {
+      return {
+        id: OTHER_BLANK_ID,
+        name: "Other (Blank Letterhead — Custom Paste)",
+        category: "Custom",
+        description: "Fixed header & footer; paste formatted content from ChatGPT or Docs",
+        content: customBlankHtml,
+        variables: [],
+        updatedAt: "",
+      } as DocumentTemplate;
+    }
+    return templates.find((t) => t.id === selectedTempId);
+  }, [templates, selectedTempId, customBlankHtml]);
 
   // Helper to fetch or resolve variable value (with smart normalization)
   const getVarValue = (varKey: string) => {
@@ -579,21 +595,21 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     if (letterhead.enabled) {
       if (letterhead.headerImageUrl) {
         letterheadHTML = `
-          <div style="width: 100%; text-align: center; margin-bottom: 24px; padding-bottom: 8px;">
-            <img src="${letterhead.headerImageUrl}" style="width: 100%; max-height: 140px; object-fit: contain;" />
+          <div style="width: 100%; margin: 0 0 16px 0; padding: 0; overflow: hidden; background: #ffffff;">
+            <img src="${letterhead.headerImageUrl}" style="width: 100%; height: auto; display: block;" />
           </div>
         `;
       } else {
         letterheadHTML = `
-          <div style="position: relative; width: 100%; margin-bottom: 24px; padding-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
+          <div style="position: relative; width: 100%; margin: 0 0 20px 0; padding: 12px 32px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; background: #ffffff;">
             <div style="display: flex; align-items: center; gap: 14px;">
               ${letterhead.logoUrl
-            ? `<img src="${letterhead.logoUrl}" style="height: 50px; width: auto;" />`
-            : `<div style="width: 48px; height: 48px; border-radius: 12px; background: #0f2552; color: white; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 20px;">${letterhead.companyName ? letterhead.companyName.charAt(0) : "HK"}</div>`
+            ? `<img src="${letterhead.logoUrl}" style="height: 44px; width: auto; display: block;" />`
+            : `<div style="width: 44px; height: 44px; border-radius: 12px; background: #0f2552; color: white; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 18px;">${letterhead.companyName ? letterhead.companyName.charAt(0) : "HK"}</div>`
           }
               <div>
-                <div style="font-size: 22px; font-weight: 900; color: #0f2552; line-height: 1.1;">${letterhead.companyName || "HariKrushn DigiVerse LLP"}</div>
-                <div style="font-size: 13px; font-weight: 700; color: #16a34a; margin-top: 3px;"><span style="color: #0f2552;">|</span> ${letterhead.tagline || "Innovate • Transform • Grow"}</div>
+                <div style="font-size: 20px; font-weight: 900; color: #0f2552; line-height: 1.15;">${letterhead.companyName || "HariKrushn DigiVerse LLP"}</div>
+                <div style="font-size: 12px; font-weight: 700; color: #16a34a; margin-top: 3px;"><span style="color: #0f2552;">|</span> ${letterhead.tagline || "Innovate • Transform • Grow"}</div>
               </div>
             </div>
           </div>
@@ -601,16 +617,18 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
       }
     }
 
-    const printablePagesHTML = pageSections.map((sectionHtml, idx) => {
+    const printablePagesHTML = pageSections.map((sectionHtml) => {
       const cleanSection = sectionHtml
         .replace(/class="bg-primary\/15[^"]*"/g, 'style="font-weight: bold; color: #0284c7;"')
         .replace(/class="bg-rose-500\/15[^"]*"/g, 'style="font-weight: bold; color: #e11d48;"');
 
       return `
-        <div class="print-page" style="${idx > 0 ? 'page-break-before: always; break-before: page; margin-top: 20px;' : ''}">
+        <div class="print-page">
           ${letterheadHTML}
-          <div class="print-content">
-            ${cleanSection}
+          <div class="print-body">
+            <div class="document-preview-body">
+              ${cleanSection}
+            </div>
           </div>
         </div>
       `;
@@ -624,47 +642,115 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
           <style>
             @page {
               size: A4 portrait;
-              margin: 15mm 15mm 20mm 15mm;
+              margin: 0;
             }
-            body {
-              font-family: 'Segoe UI', Arial, sans-serif;
+            * {
+              box-sizing: border-box;
+            }
+            html, body {
+              font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
               margin: 0;
               padding: 0;
-              color: #0f172a;
-              line-height: 1.4;
+              color: #1e293b;
+              line-height: 1.48;
               font-size: 10pt;
-              background: #ffffff;
-            }
-            p {
-              margin-top: 0.2rem !important;
-              margin-bottom: 0.35rem !important;
-              line-height: 1.4 !important;
-              font-size: 10pt !important;
-            }
-            h1, h2, h3, h4, h5, h6 {
-              color: #0f172a;
-              margin-top: 0.85rem !important;
-              margin-bottom: 0.45rem !important;
-              page-break-after: avoid;
-              break-after: avoid;
-            }
-            ul, ol {
-              margin-top: 0.4rem !important;
-              margin-bottom: 0.6rem !important;
-              padding-left: 1.5rem !important;
-            }
-            p, ul, ol, table, blockquote {
-              page-break-inside: avoid;
-              break-inside: avoid;
+              background: #f1f5f9;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
             }
             .content {
               width: 100%;
-              max-width: 100%;
               margin: 0 auto;
             }
             .print-page {
+              width: 210mm;
+              min-height: 296mm;
+              margin: 12px auto;
+              background: #ffffff;
+              overflow: hidden;
+            }
+            .print-body {
+              padding: 0.85rem 2.4rem 1.5rem 2.4rem;
+            }
+            .document-preview-body {
+              font-size: 10pt;
+              line-height: 1.48;
+              color: #1e293b;
+              padding: 0.5rem 0.5rem;
+              text-align: left;
+              word-break: break-word;
+            }
+            .document-preview-body p {
+              margin-top: 0;
+              margin-bottom: 0.48rem;
+              line-height: 1.48;
+              font-size: 10pt;
+              color: #1e293b;
+            }
+            .document-preview-body > p:first-child strong:only-child {
+              display: block;
+              font-size: 12.5pt;
+              letter-spacing: 0.03em;
+              color: #0f172a;
+              margin-bottom: 0.35rem;
+            }
+            .document-preview-body p:empty {
+              margin-bottom: 0.15rem;
+              min-height: 1.4em;
+            }
+            .document-preview-body h1 {
+              font-size: 1.3rem; font-weight: 800;
+              margin: 0.75rem 0 0.35rem; color: #0f172a; line-height: 1.3;
+              page-break-after: avoid; break-after: avoid;
+            }
+            .document-preview-body h2 {
+              font-size: 1.1rem; font-weight: 800;
+              margin: 0.65rem 0 0.3rem; color: #0f172a; line-height: 1.35;
+              page-break-after: avoid; break-after: avoid;
+            }
+            .document-preview-body h3 {
+              font-size: 0.95rem; font-weight: 700;
+              margin: 0.55rem 0 0.25rem; color: #0f172a; line-height: 1.4;
+              page-break-after: avoid; break-after: avoid;
+            }
+            .document-preview-body ul {
+              list-style-type: disc;
+              margin: 0.25rem 0 0.45rem;
+              padding-left: 1.5rem;
+            }
+            .document-preview-body ol {
+              list-style-type: decimal;
+              margin: 0.25rem 0 0.45rem;
+              padding-left: 1.5rem;
+            }
+            .document-preview-body li {
+              display: list-item;
+              margin-bottom: 0.18rem;
+              font-size: 10pt;
+              line-height: 1.45;
+            }
+            .document-preview-body a {
+              color: #0284c7;
+              text-decoration: underline;
+            }
+            .document-preview-body strong, .document-preview-body b {
+              font-weight: 700;
+              color: #0f172a;
+            }
+            .document-preview-body table {
               width: 100%;
-              box-sizing: border-box;
+              border-collapse: collapse;
+              margin: 0.5rem 0;
+              font-size: 9pt;
+            }
+            .document-preview-body td, .document-preview-body th {
+              border: 1px solid #cbd5e1;
+              padding: 0.25rem 0.5rem;
+              text-align: left;
+            }
+            .document-preview-body th {
+              background: #f1f5f9;
+              font-weight: 700;
             }
             .page-break {
               page-break-before: always !important;
@@ -679,8 +765,16 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
               display: none !important;
             }
             @media print {
-              body { margin: 0; }
+              html, body {
+                width: 210mm;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+              }
               .print-page {
+                width: 210mm;
+                min-height: 296mm;
+                margin: 0 !important;
                 page-break-after: always;
                 break-after: page;
               }
@@ -695,15 +789,44 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
           <div class="content">
             ${printablePagesHTML}
           </div>
+          <script>
+            (function() {
+              function triggerPrint() {
+                window.focus();
+                window.print();
+              }
+              var imgs = Array.prototype.slice.call(document.images || []);
+              if (imgs.length === 0) {
+                setTimeout(triggerPrint, 150);
+              } else {
+                var loaded = 0;
+                var done = false;
+                function check() {
+                  if (done) return;
+                  loaded++;
+                  if (loaded >= imgs.length) {
+                    done = true;
+                    setTimeout(triggerPrint, 100);
+                  }
+                }
+                imgs.forEach(function(img) {
+                  if (img.complete) check();
+                  else {
+                    img.addEventListener('load', check);
+                    img.addEventListener('error', check);
+                  }
+                });
+                setTimeout(function() {
+                  if (!done) { done = true; triggerPrint(); }
+                }, 2000);
+              }
+              window.onafterprint = function() { window.close(); };
+            })();
+          </script>
         </body>
       </html>
     `);
     printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
   };
 
   const handleExportPDF = async () => {
@@ -834,7 +957,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         page.style.setProperty("border-radius", "0", "important");
         page.style.setProperty("zoom", "1", "important");
         page.style.setProperty("box-shadow", "none", "important");
-        page.style.setProperty("border-color", "transparent", "important");
+        page.style.setProperty("border", "none", "important");
         page.style.setProperty("margin", "0", "important");
         // A hair under A4 (297mm) so html2pdf never spills a sheet onto a second page;
         // the last 1mm of the preview card is bottom padding only.
@@ -1050,11 +1173,27 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
           font-size: 0.95rem !important; font-weight: 700 !important;
           margin: 0.55rem 0 0.25rem !important; color: #0f172a !important; line-height: 1.4 !important;
         }
-        .document-preview-body ul, .document-preview-body ol {
-          margin: 0.2rem 0 0.35rem !important; padding-left: 1.25rem !important;
+        .document-preview-body ul {
+          list-style-type: disc !important;
+          margin: 0.25rem 0 0.45rem !important;
+          padding-left: 1.5rem !important;
+        }
+        .document-preview-body ol {
+          list-style-type: decimal !important;
+          margin: 0.25rem 0 0.45rem !important;
+          padding-left: 1.5rem !important;
         }
         .document-preview-body li {
-          margin-bottom: 0.15rem !important; font-size: 10pt !important; line-height: 1.4 !important;
+          display: list-item !important;
+          margin-bottom: 0.18rem !important;
+          font-size: 10pt !important;
+          line-height: 1.45 !important;
+        }
+        .document-preview-body li[data-list="bullet"] {
+          list-style-type: disc !important;
+        }
+        .document-preview-body li[data-list="ordered"] {
+          list-style-type: decimal !important;
         }
         .document-preview-body a {
           color: #0284c7 !important; text-decoration: underline !important;
@@ -1224,7 +1363,10 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
               <SearchableSelect
                 value={selectedTempId}
                 onChange={(val) => setSelectedTempId(val)}
-                options={templates.map((tmp) => ({ label: `${tmp.name} (${tmp.category})`, value: tmp.id }))}
+                options={[
+                  { label: "Other / Blank Letterhead (Custom Paste)", value: OTHER_BLANK_ID },
+                  ...templates.map((tmp) => ({ label: `${tmp.name} (${tmp.category})`, value: tmp.id })),
+                ]}
                 placeholder="Select Template..."
                 className="w-full h-[40px] px-4 bg-background border border-border/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all text-sm font-medium"
               />
@@ -1288,6 +1430,56 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
                 </div>
               )}
 
+              {selectedTempId === OTHER_BLANK_ID ? (
+                <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-border/40">
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => document.execCommand("bold")} className="px-2 py-1 rounded-md border border-border/50 bg-muted/40 hover:bg-muted text-xs font-black cursor-pointer" title="Bold">B</button>
+                      <button type="button" onClick={() => document.execCommand("italic")} className="px-2 py-1 rounded-md border border-border/50 bg-muted/40 hover:bg-muted text-xs italic font-semibold cursor-pointer" title="Italic">I</button>
+                      <button type="button" onClick={() => document.execCommand("underline")} className="px-2 py-1 rounded-md border border-border/50 bg-muted/40 hover:bg-muted text-xs underline font-semibold cursor-pointer" title="Underline">U</button>
+                      <button type="button" onClick={() => document.execCommand("insertUnorderedList")} className="px-2 py-1 rounded-md border border-border/50 bg-muted/40 hover:bg-muted text-xs font-semibold cursor-pointer" title="Bullet List">• List</button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomBlankHtml("");
+                        if (customBlankRef.current) customBlankRef.current.innerHTML = "";
+                      }}
+                      className="px-2 py-1 rounded-md text-[11px] font-bold text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div
+                    ref={customBlankRef}
+                    contentEditable
+                    suppressContentEditableWarning
+                    onInput={(e) => setCustomBlankHtml((e.currentTarget as HTMLDivElement).innerHTML)}
+                    onPaste={(e) => {
+                      const html = e.clipboardData.getData("text/html");
+                      if (!html) return;
+                      e.preventDefault();
+                      const parser = new DOMParser();
+                      const doc = parser.parseFromString(html, "text/html");
+                      doc.body.querySelectorAll("*").forEach((node) => {
+                        const el = node as HTMLElement;
+                        if (el.style) {
+                          el.style.backgroundColor = "";
+                          el.style.background = "";
+                          el.style.color = "";
+                        }
+                        el.removeAttribute("class");
+                      });
+                      document.execCommand("insertHTML", false, doc.body.innerHTML);
+                      if (customBlankRef.current) {
+                        setCustomBlankHtml(customBlankRef.current.innerHTML);
+                      }
+                    }}
+                    data-placeholder="Paste ChatGPT / Docs content here (Ctrl+V). Bold & formatting are preserved..."
+                    className="flex-1 min-h-[260px] max-h-[600px] overflow-y-auto p-3.5 rounded-xl border border-border/60 bg-background text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/25 empty:before:content-[attr(data-placeholder)] empty:before:text-muted-foreground/60"
+                  />
+                </div>
+              ) : (
               <div className="space-y-3.5 flex-1 min-h-0 overflow-y-auto xl:max-h-[820px] pr-2 custom-scrollbar">
                 {templatePlaceholders.map((varKey) => {
                   const currentVal = getVarValue(varKey);
@@ -1334,6 +1526,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </div>

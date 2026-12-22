@@ -84,14 +84,14 @@ class DashboardService:
         async def projects_summary():
             from app.repository.project import ProjectRepository
             col = await ProjectRepository.get_collection()
-            # count by status (support both string + nested general.status shapes)
-            total = await col.count_documents({"is_deleted": {"$ne": True}})
-            active = await col.count_documents({"is_deleted": {"$ne": True}, "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}]})
-            completed = await col.count_documents({"is_deleted": {"$ne": True}, "$or": [{"general.status": "Completed"}, {"status": "Completed"}]})
-            onhold = await col.count_documents({"is_deleted": {"$ne": True}, "$or": [{"general.status": "On Hold"}, {"status": "On Hold"}]})
+            base_proj = {"is_deleted": {"$ne": True}, "is_archived": {"$ne": True}}
+            total = await col.count_documents(base_proj)
+            active = await col.count_documents({**base_proj, "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}]})
+            completed = await col.count_documents({**base_proj, "$or": [{"general.status": "Completed"}, {"status": "Completed"}]})
+            onhold = await col.count_documents({**base_proj, "$or": [{"general.status": "On Hold"}, {"status": "On Hold"}]})
             # live roadmap: random 5 active projects
             pipeline = [
-                {"$match": {"is_deleted": {"$ne": True}, "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}]}},
+                {"$match": {**base_proj, "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}]}},
                 {"$sample": {"size": 5}},
                 {"$project": {"_id": 1, "general.project_name": 1, "general.status": 1, "general.progress": 1, "client_id": 1}},
             ]
@@ -182,7 +182,12 @@ class DashboardService:
             today = _date.today()
             ds = today.isoformat()
             dstart = datetime(today.year, today.month, today.day)
-            emp_filter = {"work_details.is_delete": {"$ne": True}}
+            emp_filter = {
+                "is_deleted": {"$ne": True},
+                "is_active": {"$ne": False},
+                "work_details.is_delete": {"$ne": True},
+                "work_details.employment_status": {"$nin": ["Inactive", "Terminated", "Resigned", "inactive", "terminated", "resigned"]},
+            }
             out = {
                 "total_employees": 0, "present_today": 0, "absent_today": 0, "late_today": 0,
                 "total_interns": 0, "pending_leaves": 0,
@@ -199,11 +204,11 @@ class DashboardService:
                 cursor = db["attendance"].find({"date": ds}, {"status": 1, "is_late": 1, "employee_id": 1})
                 async for doc in cursor:
                     st = str(doc.get("status") or "")
-                    if st in ("Present", "Half Day"):
+                    if st in ("Present", "Half Day", "Active", "Late", "On Break", "Punched Out"):
                         out["present_today"] += 1
                         if doc.get("employee_id"):
                             present_ids.add(str(doc["employee_id"]))
-                    if doc.get("is_late"):
+                    if doc.get("is_late") or st == "Late":
                         out["late_today"] += 1
                 leave_ids: set = set()
                 try:
@@ -253,14 +258,17 @@ class DashboardService:
                 ]
                 async for doc in db["projects"].aggregate(pipeline):
                     out["monthly_revenue"] = float(doc.get("rev") or 0)
-                # Audio 8: Include sales collection in monthly revenue
-                from app.repository.sales import SalesRepository
-                sales_sum = await SalesRepository.get_sales_summary()
-                s_rev = float(sales_sum.get("total_won_revenue") or 0.0)
-                if out.get("monthly_revenue", 0.0) == 0.0:
-                    out["monthly_revenue"] = s_rev
-                else:
-                    out["monthly_revenue"] = max(out.get("monthly_revenue", 0.0), s_rev)
+                # Include paid invoices from this month if higher than project payment ledger
+                try:
+                    inv_pipe = [
+                        {"$match": {"is_deleted": {"$ne": True}, "status": "paid", "issue_date": {"$regex": f"^{prefix}"}}},
+                        {"$group": {"_id": None, "rev": {"$sum": {"$ifNull": ["$grand_total", {"$ifNull": ["$total_amount", 0]}]}}}},
+                    ]
+                    async for idoc in db["invoices"].aggregate(inv_pipe):
+                        inv_rev = float(idoc.get("rev") or 0.0)
+                        out["monthly_revenue"] = max(out.get("monthly_revenue", 0.0), inv_rev)
+                except Exception:
+                    pass
 
                 out["monthly_expense"] = 0.0
                 try:
@@ -293,13 +301,13 @@ class DashboardService:
             }
             try:
                 out["overdue"] = await db["tasks"].count_documents(
-                    {"status": {"$ne": "completed"}, "due_date": {"$lt": dstart}}
+                    {"is_deleted": {"$ne": True}, "status": {"$ne": "completed"}, "due_date": {"$lt": today.isoformat()}}
                 )
             except Exception:
                 pass
             try:
                 out["completed_today"] = await db["tasks"].count_documents(
-                    {"status": "completed", "updated_at": {"$gte": dstart}}
+                    {"is_deleted": {"$ne": True}, "status": "completed", "updated_at": {"$gte": dstart}}
                 )
             except Exception:
                 pass
@@ -535,7 +543,12 @@ class DashboardService:
             days = [monday + _td(days=i) for i in range(6)]
             ds_list = [d.isoformat() for d in days]
 
-            emp_filter = {"work_details.is_delete": {"$ne": True}}
+            emp_filter = {
+                "is_deleted": {"$ne": True},
+                "is_active": {"$ne": False},
+                "work_details.is_delete": {"$ne": True},
+                "work_details.employment_status": {"$nin": ["Inactive", "Terminated", "Resigned", "inactive", "terminated", "resigned"]},
+            }
             total_emp = await db["employees"].count_documents(emp_filter)
             wfh_modes = ["WFH", "Work From Home", "Remote", "wfh"]
             wfh_ids: set = set()
