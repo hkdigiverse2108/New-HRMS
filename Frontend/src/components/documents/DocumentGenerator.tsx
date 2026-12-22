@@ -45,14 +45,14 @@ const DEFAULT_LETTERHEAD: LetterheadConfig = {
   headerImageUrl: "",
 };
 
-// ─── A4 PAGINATION CONSTANTS & HELPERS ─────────────────────────────────────
-const A4_PAGE1_CONTENT_PX = 815;
-const A4_PAGE_N_CONTENT_PX = 825;
-const LINE_HEIGHT_PX = 20.5;
+// ─── A4 PAGINATION CONSTANTS & HELPERS (matched 1:1 with DocumentTemplates) ─
+const A4_PAGE1_CONTENT_PX = 840;
+const A4_PAGE_N_CONTENT_PX = 840;
+const LINE_HEIGHT_PX = 19.5;
 
 function estimateBlockHeight(html: string): number {
   const text = html.replace(/<[^>]*>/g, "");
-  const lines = Math.max(1, Math.ceil(text.length / 80));
+  const lines = Math.max(1, Math.ceil(text.length / 84));
   const isTable = html.includes("<table");
   const isHeading = /<h[1-3]/i.test(html);
   const isList = /<[uo]l/i.test(html);
@@ -62,9 +62,9 @@ function estimateBlockHeight(html: string): number {
     const rows = (html.match(/<tr/gi) || []).length || 1;
     return rows * 28 + 16;
   }
-  if (isList) return listItems * LINE_HEIGHT_PX + 10;
-  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 10;
-  return lines * LINE_HEIGHT_PX + 8;
+  if (isList) return listItems * LINE_HEIGHT_PX + 8;
+  if (isHeading) return LINE_HEIGHT_PX * lines * 1.5 + 8;
+  return lines * LINE_HEIGHT_PX + 6;
 }
 
 function hasVisibleContent(html: string): boolean {
@@ -670,20 +670,20 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
               overflow: hidden;
             }
             .print-body {
-              padding: 0.85rem 2.4rem 1.5rem 2.4rem;
+              padding: 0.75rem 2rem 1.5rem 2rem;
             }
             .document-preview-body {
               font-size: 10pt;
-              line-height: 1.48;
+              line-height: 1.4;
               color: #1e293b;
-              padding: 0.5rem 0.5rem;
+              padding: 0.75rem 1rem;
               text-align: left;
               word-break: break-word;
             }
             .document-preview-body p {
-              margin-top: 0;
-              margin-bottom: 0.48rem;
-              line-height: 1.48;
+              margin-top: 0.2rem;
+              margin-bottom: 0.35rem;
+              line-height: 1.4;
               font-size: 10pt;
               color: #1e293b;
             }
@@ -1138,15 +1138,15 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         .document-preview-body {
           font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
           font-size: 10pt !important;
-          line-height: 1.48 !important;
+          line-height: 1.4 !important;
           color: #1e293b !important;
-          padding: 0.5rem 0.5rem !important;
+          padding: 0.75rem 1rem !important;
           text-align: left !important;
         }
         .document-preview-body p {
-          margin-top: 0 !important;
-          margin-bottom: 0.48rem !important;
-          line-height: 1.48 !important;
+          margin-top: 0.2rem !important;
+          margin-bottom: 0.35rem !important;
+          line-height: 1.4 !important;
           font-size: 10pt !important;
           color: #1e293b !important;
         }
@@ -1249,7 +1249,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         }
         .a4-editable-area {
           flex: 1;
-          padding: 0.85rem 2.4rem 1.5rem 2.4rem;
+          padding: 0.75rem 2rem 1.5rem 2rem;
           overflow: hidden !important;
           display: flex;
           flex-direction: column;
