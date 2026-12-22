@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Briefcase, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
+import { Briefcase, Plus, Pencil, Trash2, Loader2, Download } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 import {
@@ -12,6 +12,7 @@ import {
   createInvoiceService,
   updateInvoiceService,
   deleteInvoiceService,
+  exportServicesCatalogPdf,
 } from "@/lib/invoice-services";
 import { ServiceFormFields } from "@/components/invoice/ServiceFormFields";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -109,13 +110,31 @@ export function ServicesCatalogCard({ className }: { className?: string }) {
             Services listed here appear in the Item Description dropdown when creating an invoice. Changing a service here does not change invoices already created.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="self-start sm:self-auto inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-md hover:bg-primary/90 transition-colors"
-        >
-          <Plus className="w-4 h-4" /> Add Service
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {services.length > 0 && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const name = await exportServicesCatalogPdf(services);
+                  toast.success(`Downloaded ${name}`);
+                } catch {
+                  toast.error("Failed to export Services PDF");
+                }
+              }}
+              className="inline-flex items-center gap-2 border border-border bg-background hover:bg-muted text-foreground px-3.5 py-2 rounded-xl text-sm font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Download PDF
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold shadow-md hover:bg-primary/90 transition-colors"
+          >
+            <Plus className="w-4 h-4" /> Add Service
+          </button>
+        </div>
       </div>
 
       {isLoading ? (

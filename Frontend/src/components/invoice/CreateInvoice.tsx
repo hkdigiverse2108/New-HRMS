@@ -86,6 +86,10 @@ export function CreateInvoice({
   const isEditMode = Boolean(editInvoiceId);
   // "Convert to Official Invoice" from a quotation opens this page prefilled with that quotation
   const fromQuotationId = isEditMode ? "" : searchParams.get("fromQuotation") || "";
+  const fromLeadId = isEditMode || fromQuotationId ? "" : searchParams.get("fromLead") || "";
+  const fromLeadClientName = searchParams.get("clientName") || "";
+  const fromLeadPhone = searchParams.get("phone") || "";
+  const fromLeadAmount = Number(searchParams.get("amount") || 0);
   // "Copy" from the invoice list opens this page prefilled with that invoice as a brand new invoice
   const copyFromInvoiceId = isEditMode || fromQuotationId ? "" : searchParams.get("copyFrom") || "";
   const [sourceQuotationNumber, setSourceQuotationNumber] = useState<string>("");
@@ -538,6 +542,24 @@ export function CreateInvoice({
     setPendingQuotationClient("");
   }, [clients, pendingQuotationClient]);
 
+  // Prefill from approved Won Sales Lead (when no quotation was linked)
+  useEffect(() => {
+    if (!fromLeadId && !fromLeadClientName) return;
+    if (fromLeadPhone) setClientPhone((prev) => prev || fromLeadPhone);
+    if (fromLeadAmount > 0) {
+      setItems((prev) => {
+        if (prev.length === 1 && prev[0] && !prev[0].description && prev[0].rate === 0) {
+          return [{ ...prev[0], description: "Project Services", rate: fromLeadAmount }];
+        }
+        return prev;
+      });
+    }
+    if (fromLeadClientName) {
+      quotationDraftRef.current = { client_company: fromLeadClientName, client_phone: fromLeadPhone };
+      setPendingQuotationClient(fromLeadClientName);
+    }
+  }, [fromLeadId, fromLeadClientName, fromLeadPhone, fromLeadAmount]);
+
   // Create the client from the quotation details and select it on this invoice
   const handleCreateClientFromQuotation = async () => {
     if (!clientCreatePrompt) return;
@@ -832,8 +854,10 @@ export function CreateInvoice({
         if (!desc) continue;
         const matched = services.find((s) => s.description.trim().toLowerCase() === desc);
         if (!matched) continue;
-        const qty = Number(item.qty) || 1;
-        const unitEffective = qty > 0 ? (Number(item.amount) || 0) / qty : Number(item.rate) || 0;
+        const qty = Number(item.quantity) || 1;
+        const lineGross = qty * (Number(item.rate) || 0);
+        const lineDisc = getItemDiscountAmount(item);
+        const unitEffective = qty > 0 ? Math.max(0, lineGross - lineDisc) / qty : Number(item.rate) || 0;
         if (matched.min_price && matched.min_price > 0 && unitEffective < matched.min_price) {
           toast.error(`"${matched.description}" cannot be below minimum price ₹${matched.min_price.toLocaleString("en-IN")}`);
           return;

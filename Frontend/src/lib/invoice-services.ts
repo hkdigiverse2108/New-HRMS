@@ -107,3 +107,81 @@ export const payloadFromForm = (form: ServiceFormState): InvoiceServiceInput => 
   discount_amount: parseFloat(form.discountAmount) || 0,
   discount_type: form.discountType,
 });
+
+/** Exports the Services Catalog as an A4 PDF with today's date in the filename. */
+export async function exportServicesCatalogPdf(services: InvoiceService[]): Promise<string> {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = now.getFullYear();
+  const dateLabel = `${dd}-${mm}-${yyyy}`;
+  const fileName = `Services-Rate-List-${dateLabel}.pdf`;
+
+  const escapeHtml = (v: string) =>
+    String(v || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const inr = (n: number) =>
+    `₹ ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const rowsHtml = services
+    .map(
+      (s, i) => `
+      <tr style="background:${i % 2 === 0 ? "#ffffff" : "#f8fafc"};">
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${escapeHtml(s.description)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(s.sac || "-")}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#0f172a;">${inr(s.rate)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#d97706;">${s.min_price ? inr(s.min_price) : "-"}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#059669;">${s.max_price ? inr(s.max_price) : "-"}</td>
+      </tr>`
+    )
+    .join("");
+
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText = "position:fixed;left:-10000px;top:0;width:190mm;background:#ffffff;padding:10mm;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;";
+  wrapper.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f2552;padding-bottom:10px;margin-bottom:14px;">
+      <div>
+        <div style="font-size:18px;font-weight:900;color:#0f2552;">Services &amp; Pricing Catalog</div>
+        <div style="font-size:11px;color:#64748b;margin-top:2px;">Official Service Rate, Minimum &amp; Maximum Pitch Limits</div>
+      </div>
+      <div style="font-size:11px;font-weight:700;color:#0f2552;background:#f1f5f9;padding:4px 10px;border-radius:6px;">
+        Date: ${dateLabel}
+      </div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:11px;">
+      <thead>
+        <tr style="background:#0f2552;color:#ffffff;">
+          <th style="padding:9px 10px;text-align:left;">Service / Description</th>
+          <th style="padding:9px 10px;text-align:left;width:70px;">SAC</th>
+          <th style="padding:9px 10px;text-align:right;width:105px;">Standard Rate</th>
+          <th style="padding:9px 10px;text-align:right;width:105px;">Min Price</th>
+          <th style="padding:9px 10px;text-align:right;width:105px;">Max Price</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+  document.body.appendChild(wrapper);
+
+  try {
+    const html2pdfModule: any = await import("html2pdf.js");
+    const html2pdf = html2pdfModule.default || html2pdfModule;
+    await html2pdf()
+      .set({
+        margin: 8,
+        filename: fileName,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      })
+      .from(wrapper)
+      .save();
+    return fileName;
+  } finally {
+    wrapper.remove();
+  }
+}

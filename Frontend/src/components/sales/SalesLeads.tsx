@@ -83,9 +83,13 @@ const STAGE_COLORS: Record<string, string> = {
 export function SalesLeads({
   onAction,
   isNew,
+  focusedLeadId,
+  onClearFocusedLead,
 }: {
   onAction?: (action: string) => void;
   isNew?: boolean;
+  focusedLeadId?: string | null;
+  onClearFocusedLead?: () => void;
 }) {
   const { user } = useAuth();
   const {
@@ -131,6 +135,20 @@ export function SalesLeads({
 
   // Shared Follow-up Dialog state
   const [selectedFollowUpLead, setSelectedFollowUpLead] = useState<Lead | null>(null);
+
+  useEffect(() => {
+    if (!focusedLeadId || leads.length === 0) return;
+    const target = leads.find((l: any) => String(l.id || l._id) === String(focusedLeadId));
+    if (target) {
+      const st = String((target as any).stage || (target as any).status || "").toLowerCase();
+      if (st.includes("won")) setActiveTab("won");
+      else if (st.includes("lost")) setActiveTab("lost");
+      else setActiveTab("active");
+      setSearchTerm((target as any).company || (target as any).contact || "");
+      setSelectedLeadDrawer(target);
+      onClearFocusedLead?.();
+    }
+  }, [focusedLeadId, leads]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState<number>(1);

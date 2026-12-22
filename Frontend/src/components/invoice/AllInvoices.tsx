@@ -35,6 +35,7 @@ import { api } from "@/lib/api";
 import { API_URL } from "@/lib/config";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { Eye, Check, XCircle } from "lucide-react";
 
 type InvoiceStatus = "Draft" | "Pending" | "Paid" | "Overdue" | "Cancelled";
 
@@ -82,6 +83,10 @@ export function AllInvoices({ setActive }: { setActive?: (path: string) => void 
     name: "",
   });
   const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const [pendingInvoiceLeads, setPendingInvoiceLeads] = useState<any[]>([]);
+  const [loadingPendingLeads, setLoadingPendingLeads] = useState(false);
+  const [showPendingSection, setShowPendingSection] = useState(true);
+  const [previewProof, setPreviewProof] = useState<{ url: string; company: string } | null>(null);
 
   // Invoice Activity Logs Modal State
   const [logsModal, setLogsModal] = useState<{
@@ -222,6 +227,64 @@ export function AllInvoices({ setActive }: { setActive?: (path: string) => void 
   useEffect(() => {
     fetchInvoices();
   }, []);
+
+  const fetchPendingInvoiceLeads = async () => {
+    try {
+      setLoadingPendingLeads(true);
+      const res: any = await api.get("/leads?limit=500", { showLoader: false, showErrorToast: false });
+      const list = Array.isArray(res) ? res : (res?.data || res?.items || []);
+      const pending = list.filter((l: any) => {
+        const st = String(l.stage || l.status || "").toLowerCase();
+        const approval = String(l.invoiceApprovalStatus || l.invoice_approval_status || "").toLowerCase();
+        return st.includes("won") && approval !== "approved" && approval !== "rejected";
+      });
+      setPendingInvoiceLeads(pending);
+    } catch {
+      setPendingInvoiceLeads([]);
+    } finally {
+      setLoadingPendingLeads(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPendingInvoiceLeads();
+  }, []);
+
+  const handleApproveWonLead = async (lead: any) => {
+    const id = String(lead.id || lead._id || "");
+    if (!id) return;
+    try {
+      await api.put(`/leads/${id}`, { invoiceApprovalStatus: "approved" }, { showErrorToast: false });
+      setPendingInvoiceLeads((prev) => prev.filter((x) => String(x.id || x._id) !== id));
+      toast.success(`Approved ${lead.company || "client"} — opening Create Invoice`);
+      const qId = lead.quotationId || lead.quotation_id || "";
+      const company = lead.company || "";
+      const phone = lead.phone || "";
+      const amount = Number(lead.quotationValue || lead.dealValue || lead.deal_value || lead.budget || 0) || 0;
+      const targetPath = qId
+        ? `/invoice/create?fromQuotation=${encodeURIComponent(qId)}`
+        : `/invoice/create?fromLead=${encodeURIComponent(id)}&clientName=${encodeURIComponent(company)}&phone=${encodeURIComponent(phone)}&amount=${amount}`;
+      if (setActive) {
+        setActive(targetPath);
+      } else {
+        window.dispatchEvent(new CustomEvent("navigate_tab", { detail: targetPath }));
+      }
+    } catch {
+      toast.error("Failed to approve pending invoice");
+    }
+  };
+
+  const handleRejectWonLead = async (lead: any) => {
+    const id = String(lead.id || lead._id || "");
+    if (!id) return;
+    try {
+      await api.put(`/leads/${id}`, { invoiceApprovalStatus: "rejected" }, { showErrorToast: false });
+      setPendingInvoiceLeads((prev) => prev.filter((x) => String(x.id || x._id) !== id));
+      toast.success(`Rejected pending invoice for ${lead.company || "client"}`);
+    } catch {
+      toast.error("Failed to reject pending invoice");
+    }
+  };
 
   // Fetch Saved Other Accounts
   const fetchAccounts = async () => {
@@ -660,6 +723,106 @@ export function AllInvoices({ setActive }: { setActive?: (path: string) => void 
           </button>
         </div>
       </div>
+
+      {/* Pending Invoices from Won Sales Leads */}
+      {(loadingPendingLeads || pendingInvoiceLeads.length > 0) && (
+        <div className="bg-amber-500/5 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-black">
+                Pending Invoices ({pendingInvoiceLeads.length})
+              </span>
+              <span className="text-xs text-muted-foreground font-medium hidden sm:inline">
+                Won clients from Sales awaiting payment proof verification &amp; invoice creation
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPendingSection((v) => !v)}
+              className="text-xs font-bold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+            >
+              {showPendingSection ? "Hide" : "Show"}
+            </button>
+          </div>
+
+          {showPendingSection && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pendingInvoiceLeads.map((lead) => {
+                const lid = String(lead.id || lead._id || "");
+                const proof = lead.paymentScreenshot || lead.payment_screenshot || "";
+                const proofUrl = proof.startsWith("http") || proof.startsWith("data:")
+                  ? proof
+                  : proof
+                  ? `${API_URL.replace(/\/+$/, "")}/${proof.replace(/^\/+/, "")}`
+                  : "";
+                const dealVal = Number(lead.quotationValue || lead.dealValue || lead.deal_value || lead.budget || 0);
+                return (
+                  <div key={lid} className="rounded-xl border border-border bg-card p-3.5 shadow-xs flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-black text-foreground truncate">{lead.company || "Client"}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {lead.contact || "-"} {lead.phone ? `· ${lead.phone}` : ""}
+                        </p>
+                        <p className="text-[11px] font-bold text-emerald-600 mt-1">
+                          ₹{dealVal.toLocaleString("en-IN")}
+                          {(lead.quotationTitle || lead.quotation_title) && (
+                            <span className="text-muted-foreground font-normal"> · {lead.quotationTitle || lead.quotation_title}</span>
+                          )}
+                        </p>
+                      </div>
+                      {proofUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewProof({ url: proofUrl, company: lead.company || "Client" })}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-bold cursor-pointer"
+                          title="View Payment Screenshot"
+                        >
+                          <Eye className="w-3 h-3" /> Proof
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+                      <button
+                        type="button"
+                        onClick={() => handleApproveWonLead(lead)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Approve &amp; Invoice
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectWonLead(lead)}
+                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 text-xs font-bold cursor-pointer"
+                        title="Reject"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Reject
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Payment Screenshot Preview Modal */}
+      {previewProof && (
+        <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={() => setPreviewProof(null)}>
+          <div className="bg-card border border-border rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <h3 className="text-sm font-black text-foreground">Payment Proof — {previewProof.company}</h3>
+              <button type="button" onClick={() => setPreviewProof(null)} className="p-1.5 rounded-lg hover:bg-muted cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-muted/20 flex justify-center max-h-[75vh] overflow-auto">
+              <img src={previewProof.url} alt="Payment Screenshot" className="max-w-full max-h-[68vh] rounded-xl object-contain" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Stats Bar */}
       <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-6 @5xl:grid-cols-5">

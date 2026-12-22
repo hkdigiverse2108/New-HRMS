@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, LayoutGrid, Table2, Clock, FileText, Upload, X, ExternalLink, Loader2 } from "lucide-react";
+import { Plus, LayoutGrid, Table2, Clock, FileText, Upload, X, ExternalLink, Loader2, ArrowUpRight } from "lucide-react";
 import { SearchInput } from "@/components/common/SearchInput";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -20,18 +20,42 @@ function leadAmount(l: any): number {
   return 0;
 }
 
-function DealCard({ lead, onOpenQuotation }: { lead: any; onOpenQuotation: (lead: any) => void }) {
+function DealCard({
+  lead,
+  onOpenQuotation,
+  onOpenLeadInLeads,
+}: {
+  lead: any;
+  onOpenQuotation: (lead: any) => void;
+  onOpenLeadInLeads?: (leadId: string) => void;
+}) {
   const qNum = lead.quotationTitle || lead.quotation_title;
+  const lid = lead.id || lead._id || "";
   return (
     <div
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.setData("leadId", lead.id || lead._id || "");
+        e.dataTransfer.setData("leadId", lid);
         e.dataTransfer.effectAllowed = "move";
       }}
       className="cursor-grab active:cursor-grabbing rounded-xl border border-border bg-white p-3 shadow-sm transition-all hover:border-emerald-300 hover:shadow-md"
     >
-      <p className="text-sm font-semibold leading-snug truncate" title={lead.company}>{lead.company}</p>
+      <div className="flex items-start justify-between gap-1.5">
+        <p className="text-sm font-semibold leading-snug truncate min-w-0" title={lead.company}>{lead.company}</p>
+        {onOpenLeadInLeads && lid && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenLeadInLeads(lid);
+            }}
+            title="Open in Leads (View Follow-ups)"
+            className="shrink-0 p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+          >
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
       <p className="mt-0.5 text-[11px] text-muted-foreground truncate">{lead.contact} · {lead.city || ""}</p>
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground truncate min-w-0">{lead.owner || ""}</span>
@@ -57,7 +81,7 @@ function DealCard({ lead, onOpenQuotation }: { lead: any; onOpenQuotation: (lead
 
 /* ─── Kanban Column ────────────────────────────────────────────────────── */
 
-function KanbanColumn({ stage, color, items, onDropCard, onOpenQuotation }: { stage: string; color: string; items: Lead[]; onDropCard: (id: string, stage: string) => void; onOpenQuotation: (lead: any) => void }) {
+function KanbanColumn({ stage, color, items, onDropCard, onOpenQuotation, onOpenLeadInLeads }: { stage: string; color: string; items: Lead[]; onDropCard: (id: string, stage: string) => void; onOpenQuotation: (lead: any) => void; onOpenLeadInLeads?: (leadId: string) => void }) {
   const total = items.reduce((s, l) => s + leadAmount(l), 0);
   return (
     <div
@@ -81,7 +105,12 @@ function KanbanColumn({ stage, color, items, onDropCard, onOpenQuotation }: { st
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-3" style={{ maxHeight: "calc(100dvh - 320px)" }}>
         {items.map((lead: any) => (
-          <DealCard key={lead.id || lead._id} lead={lead} onOpenQuotation={onOpenQuotation} />
+          <DealCard
+            key={lead.id || lead._id}
+            lead={lead}
+            onOpenQuotation={onOpenQuotation}
+            {...(onOpenLeadInLeads ? { onOpenLeadInLeads } : {})}
+          />
         ))}
         {items.length === 0 && (
           <p className="py-6 text-center text-xs text-muted-foreground">No deals</p>
@@ -237,7 +266,15 @@ function TimelineView({ data }: { data: Lead[] }) {
 
 /* ─── Main Pipeline Component ──────────────────────────────────────────── */
 
-export function SalesPipeline({ onAction }: { onAction?: (action: string) => void }) {
+export function SalesPipeline({
+  onAction,
+  setActive,
+  onOpenLeadInLeads,
+}: {
+  onAction?: (action: string) => void;
+  setActive?: (path: string) => void;
+  onOpenLeadInLeads?: (leadId: string) => void;
+}) {
   const { leads, stages, updateLead, salesSettings } = useSales();
   const [view, setView] = useState<"kanban" | "table" | "timeline">("kanban");
   const [search, setSearch] = useState("");
@@ -447,6 +484,7 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
                 items={grouped[stage] || []}
                 onDropCard={handleStageChange}
                 onOpenQuotation={openQuotationModal}
+                {...(onOpenLeadInLeads ? { onOpenLeadInLeads } : {})}
               />
             );
           })}
@@ -486,8 +524,15 @@ export function SalesPipeline({ onAction }: { onAction?: (action: string) => voi
                 <button
                   type="button"
                   onClick={() => {
+                    const company = quoteModalLead.company || "";
+                    const phone = quoteModalLead.phone || "";
                     setQuoteModalLead(null);
-                    onAction?.("/work/quotations");
+                    const targetPath = `/invoice/quotation?create=1&client=${encodeURIComponent(company)}&phone=${encodeURIComponent(phone)}`;
+                    if (setActive) {
+                      setActive(targetPath);
+                    } else {
+                      window.dispatchEvent(new CustomEvent("navigate_tab", { detail: targetPath }));
+                    }
                   }}
                   className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer shrink-0"
                 >

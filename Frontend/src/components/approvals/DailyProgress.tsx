@@ -1017,10 +1017,10 @@ export function DailyProgress() {
               )}
             </div>
             <div className="flex flex-col-reverse sm:flex-row gap-2 sm:gap-3 [&>button]:w-full sm:[&>button]:w-auto [&>button]:justify-center">
-              {(!selectedRecord || selectedRecord.verificationStatus === "Pending") && (
+              {(!selectedRecord || selectedRecord.verificationStatus !== "Rejected") && (
                 <button
                   onClick={handleReject}
-                  disabled={isSubmitting || Boolean(selectedRecord?.onLeave)}
+                  disabled={isSubmitting || isOwnReport(selectedRecord) || Boolean(selectedRecord?.onLeave)}
                   className="px-4 py-2.5 font-bold text-rose-600 hover:bg-rose-500/10 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   Reject

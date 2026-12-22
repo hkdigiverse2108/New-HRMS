@@ -31,6 +31,8 @@ import { API_URL } from "@/lib/config";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useDepartments } from "@/components/employees/DepartmentContext";
+import { InvoiceService, fetchInvoiceServices } from "@/lib/invoice-services";
+import { ServiceDescriptionInput } from "@/components/invoice/ServiceDescriptionInput";
 
 interface LineItem {
   id: string;
@@ -174,6 +176,31 @@ export function AllQuotations({
   const [formValidUntil, setFormValidUntil] = useState("");
   const [formStatus, setFormStatus] = useState("sent");
   const [formItems, setFormItems] = useState<LineItem[]>([emptyLineItem()]);
+  const [services, setServices] = useState<InvoiceService[]>([]);
+
+  useEffect(() => {
+    fetchInvoiceServices()
+      .then((list) => setServices(list || []))
+      .catch(() => {});
+  }, []);
+
+  const applyService = (id: string, service: InvoiceService) => {
+    setFormItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              description: service.description,
+              sac: service.sac || "",
+              rate: Number(service.rate) || 0,
+              ...(service.discount_type === "percent"
+                ? { discount: Number(service.discount) || 0, discountType: "percent" as const }
+                : { discount: Number(service.discount_amount) || 0, discountType: "amount" as const }),
+            }
+          : item
+      )
+    );
+  };
   const [formBankName, setFormBankName] = useState("");
   const [formAccountNumber, setFormAccountNumber] = useState("");
   const [formIfscCode, setFormIfscCode] = useState("");
@@ -246,6 +273,20 @@ export function AllQuotations({
   useEffect(() => {
     fetchQuotations();
   }, []);
+
+  // Handle ?create=1&client=...&phone=... deep-link from Sales Pipeline
+  useEffect(() => {
+    if (!activeTabPath || !activeTabPath.includes("create=1")) return;
+    const qIdx = activeTabPath.indexOf("?");
+    const params = qIdx >= 0 ? new URLSearchParams(activeTabPath.slice(qIdx)) : null;
+    const client = params?.get("client") || "";
+    const phone = params?.get("phone") || "";
+    openCreateForm().then(() => {
+      if (client) setFormClientName(client);
+      if (phone) setFormClientPhone(phone);
+    });
+    setViewMode("create");
+  }, [activeTabPath]);
 
   // Reset form to blank; quotation number, bank details and terms are fetched automatically
   const openCreateForm = async () => {
@@ -439,6 +480,27 @@ export function AllQuotations({
     if (formItems.length === 0 || !formItems.some((it) => it.description.trim())) {
       toast.error("Please enter at least one line item description");
       return;
+    }
+
+    if (formStatus !== "draft" && services.length > 0) {
+      for (const item of formItems) {
+        const desc = (item.description || "").trim().toLowerCase();
+        if (!desc) continue;
+        const matched = services.find((s) => s.description.trim().toLowerCase() === desc);
+        if (!matched) continue;
+        const qty = Number(item.quantity) || 1;
+        const lineGross = qty * (Number(item.rate) || 0);
+        const lineDisc = getItemDiscountAmount(item);
+        const unitEffective = qty > 0 ? Math.max(0, lineGross - lineDisc) / qty : Number(item.rate) || 0;
+        if (matched.min_price && matched.min_price > 0 && unitEffective < matched.min_price) {
+          toast.error(`"${matched.description}" cannot be below minimum price ₹${matched.min_price.toLocaleString("en-IN")}`);
+          return;
+        }
+        if (matched.max_price && matched.max_price > 0 && unitEffective > matched.max_price) {
+          toast.error(`"${matched.description}" cannot exceed maximum price ₹${matched.max_price.toLocaleString("en-IN")}`);
+          return;
+        }
+      }
     }
 
     try {
@@ -1038,13 +1100,26 @@ export function AllQuotations({
                     <div key={item.id} className="grid grid-cols-2 @3xl:grid-cols-12 gap-3 items-end @3xl:items-center group py-3 px-3 @3xl:py-1 @3xl:px-0 @max-3xl:rounded-xl @max-3xl:border @max-3xl:border-border/60 @max-3xl:bg-muted/20">
                       <div className="col-span-2 @3xl:col-span-4 min-w-0">
                         <span className="@3xl:hidden block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Item Description</span>
-                        <input
-                          type="text"
+                        <ServiceDescriptionInput
                           value={item.description}
-                          onChange={(e) => updateItem(item.id, "description", e.target.value)}
-                          placeholder="Enter product/service name"
-                          className={inputCls}
+                          services={services}
+                          onChange={(text) => updateItem(item.id, "description", text)}
+                          onPick={(service) => applyService(item.id, service)}
+                          placeholder="Select or enter product/service name"
                         />
+                        {(() => {
+                          const matched = services.find(
+                            (s) => s.description.trim().toLowerCase() === (item.description || "").trim().toLowerCase()
+                          );
+                          if (!matched || (!matched.min_price && !matched.max_price)) return null;
+                          return (
+                            <p className="text-[10px] font-semibold text-muted-foreground mt-1 px-1">
+                              {matched.min_price ? `Min: ₹${Number(matched.min_price).toLocaleString("en-IN")}` : ""}
+                              {matched.min_price && matched.max_price ? " · " : ""}
+                              {matched.max_price ? `Max: ₹${Number(matched.max_price).toLocaleString("en-IN")}` : ""}
+                            </p>
+                          );
+                        })()}
                       </div>
 
                       <div className="col-span-1 min-w-0">

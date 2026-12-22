@@ -10,12 +10,14 @@ import {
   FileText, 
   SlidersHorizontal,
   Briefcase,
-  X
+  X,
+  Download
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isUserAdmin, hasModulePermission } from "@/lib/permissions";
-import { fetchInvoiceServices, InvoiceService } from "@/lib/invoice-services";
+import { fetchInvoiceServices, exportServicesCatalogPdf, InvoiceService } from "@/lib/invoice-services";
+import { toast } from "@/lib/toast";
 import { ServicesCatalogCard } from "@/components/admin/settings/ServicesCatalogCard";
 import { SalesDashboard } from "./SalesDashboard";
 import { SalesPipeline } from "./SalesPipeline";
@@ -76,6 +78,12 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
   const [isPricingOpen, setIsPricingOpen] = useState(false);
   const [liveServices, setLiveServices] = useState<InvoiceService[]>([]);
   const [loadingServices, setLoadingServices] = useState(false);
+  const [focusedLeadId, setFocusedLeadId] = useState<string | null>(null);
+
+  const handleOpenLeadInLeads = (leadId: string) => {
+    setFocusedLeadId(leadId);
+    setActiveTab("leads");
+  };
 
   const openPricingModal = async () => {
     setIsPricingOpen(true);
@@ -177,13 +185,31 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
                 <Briefcase className="w-4 h-4 text-primary" />
                 <h3 className="text-sm font-black text-foreground">Live Services &amp; Min–Max Pricing</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPricingOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                {!isAdmin && liveServices.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const name = await exportServicesCatalogPdf(liveServices);
+                        toast.success(`Downloaded ${name}`);
+                      } catch {
+                        toast.error("Failed to export Services PDF");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download PDF
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsPricingOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto p-5">
               {isAdmin ? (
@@ -231,10 +257,19 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
           <SalesDashboard {...(setActive ? { setActive } : {})} {...(onAction ? { onAction } : {})} />
         )}
         {activeTab === "pipeline" && visibleTabs.some(t => t.id === "pipeline") && (
-          <SalesPipeline {...(onAction ? { onAction } : {})} />
+          <SalesPipeline
+            {...(setActive ? { setActive } : {})}
+            {...(onAction ? { onAction } : {})}
+            onOpenLeadInLeads={handleOpenLeadInLeads}
+          />
         )}
         {activeTab === "leads" && visibleTabs.some(t => t.id === "leads") && (
-          <SalesLeads {...(onAction ? { onAction } : {})} {...(isNew !== undefined ? { isNew } : {})} />
+          <SalesLeads
+            {...(onAction ? { onAction } : {})}
+            {...(isNew !== undefined ? { isNew } : {})}
+            focusedLeadId={focusedLeadId}
+            onClearFocusedLead={() => setFocusedLeadId(null)}
+          />
         )}
         {activeTab === "tasks" && visibleTabs.some(t => t.id === "tasks") && (
           <SalesTasks {...(onAction ? { onAction } : {})} />
