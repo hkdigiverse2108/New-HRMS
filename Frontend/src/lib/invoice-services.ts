@@ -108,7 +108,7 @@ export const payloadFromForm = (form: ServiceFormState): InvoiceServiceInput => 
   discount_type: form.discountType,
 });
 
-/** Exports the Services Catalog as an A4 PDF with today's date in the filename. */
+/** Exports the Services Catalog as an A4 vector PDF (instant, no DOM/html2canvas hang) with today's date in the filename. */
 export async function exportServicesCatalogPdf(services: InvoiceService[]): Promise<string> {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
@@ -117,71 +117,95 @@ export async function exportServicesCatalogPdf(services: InvoiceService[]): Prom
   const dateLabel = `${dd}-${mm}-${yyyy}`;
   const fileName = `Services-Rate-List-${dateLabel}.pdf`;
 
-  const escapeHtml = (v: string) =>
-    String(v || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
 
-  const inr = (n: number) =>
-    `₹ ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const marginX = 12;
+  const contentW = pageW - marginX * 2; // 186mm
 
-  const rowsHtml = services
-    .map(
-      (s, i) => `
-      <tr style="background:${i % 2 === 0 ? "#ffffff" : "#f8fafc"};">
-        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${escapeHtml(s.description)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(s.sac || "-")}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#0f172a;">${inr(s.rate)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#d97706;">${s.min_price ? inr(s.min_price) : "-"}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#059669;">${s.max_price ? inr(s.max_price) : "-"}</td>
-      </tr>`
-    )
-    .join("");
+  const rs = (n: number) =>
+    `Rs. ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const wrapper = document.createElement("div");
-  wrapper.style.cssText = "position:fixed;left:-10000px;top:0;width:190mm;background:#ffffff;padding:10mm;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;";
-  wrapper.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f2552;padding-bottom:10px;margin-bottom:14px;">
-      <div>
-        <div style="font-size:18px;font-weight:900;color:#0f2552;">Services &amp; Pricing Catalog</div>
-        <div style="font-size:11px;color:#64748b;margin-top:2px;">Official Service Rate, Minimum &amp; Maximum Pitch Limits</div>
-      </div>
-      <div style="font-size:11px;font-weight:700;color:#0f2552;background:#f1f5f9;padding:4px 10px;border-radius:6px;">
-        Date: ${dateLabel}
-      </div>
-    </div>
-    <table style="width:100%;border-collapse:collapse;font-size:11px;">
-      <thead>
-        <tr style="background:#0f2552;color:#ffffff;">
-          <th style="padding:9px 10px;text-align:left;">Service / Description</th>
-          <th style="padding:9px 10px;text-align:left;width:70px;">SAC</th>
-          <th style="padding:9px 10px;text-align:right;width:105px;">Standard Rate</th>
-          <th style="padding:9px 10px;text-align:right;width:105px;">Min Price</th>
-          <th style="padding:9px 10px;text-align:right;width:105px;">Max Price</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
-  `;
-  document.body.appendChild(wrapper);
+  const drawHeader = (pageNum: number) => {
+    doc.setFillColor(15, 37, 82);
+    doc.rect(marginX, 12, contentW, 16, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text("Services & Pricing Catalog", marginX + 4, 19.5);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.text("Official Service Rate, Minimum & Maximum Pitch Limits", marginX + 4, 24.5);
 
-  try {
-    const html2pdfModule: any = await import("html2pdf.js");
-    const html2pdf = html2pdfModule.default || html2pdfModule;
-    await html2pdf()
-      .set({
-        margin: 8,
-        filename: fileName,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, backgroundColor: "#ffffff" },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-      })
-      .from(wrapper)
-      .save();
-    return fileName;
-  } finally {
-    wrapper.remove();
-  }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text(`Date: ${dateLabel}`, pageW - marginX - 4, 19.5, { align: "right" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text(`Page ${pageNum}`, pageW - marginX - 4, 24.5, { align: "right" });
+
+    // Table column header
+    const yHead = 32;
+    doc.setFillColor(241, 245, 249);
+    doc.rect(marginX, yHead, contentW, 8, "F");
+    doc.setDrawColor(203, 213, 225);
+    doc.line(marginX, yHead + 8, marginX + contentW, yHead + 8);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.text("Service / Description", marginX + 3, yHead + 5.5);
+    doc.text("SAC", marginX + 94, yHead + 5.5);
+    doc.text("Standard Rate", marginX + 128, yHead + 5.5, { align: "right" });
+    doc.text("Min Price", marginX + 156, yHead + 5.5, { align: "right" });
+    doc.text("Max Price", marginX + contentW - 3, yHead + 5.5, { align: "right" });
+
+    return yHead + 10;
+  };
+
+  let pageNum = 1;
+  let y = drawHeader(pageNum);
+
+  services.forEach((s, idx) => {
+    const descLines = doc.splitTextToSize(String(s.description || "-"), 86) as string[];
+    const rowH = Math.max(8, descLines.length * 4.5 + 3);
+
+    if (y + rowH > pageH - 14) {
+      doc.addPage();
+      pageNum += 1;
+      y = drawHeader(pageNum);
+    }
+
+    if (idx % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(marginX, y - 2, contentW, rowH, "F");
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(descLines, marginX + 3, y + 2.5);
+
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(71, 85, 105);
+    doc.text(String(s.sac || "-"), marginX + 94, y + 2.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(15, 23, 42);
+    doc.text(rs(s.rate), marginX + 128, y + 2.5, { align: "right" });
+
+    doc.setTextColor(180, 83, 9);
+    doc.text(s.min_price ? rs(s.min_price) : "-", marginX + 156, y + 2.5, { align: "right" });
+
+    doc.setTextColor(5, 150, 105);
+    doc.text(s.max_price ? rs(s.max_price) : "-", marginX + contentW - 3, y + 2.5, { align: "right" });
+
+    doc.setDrawColor(226, 232, 240);
+    doc.line(marginX, y + rowH - 2, marginX + contentW, y + rowH - 2);
+    y += rowH;
+  });
+
+  doc.save(fileName);
+  return fileName;
 }

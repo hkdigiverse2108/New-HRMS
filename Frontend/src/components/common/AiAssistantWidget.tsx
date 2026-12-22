@@ -180,7 +180,12 @@ export async function exportAiData(payload: AiExportPayload, fmt: "excel" | "pdf
 export const AiAssistantWidget: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -205,7 +210,7 @@ export const AiAssistantWidget: React.FC = () => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending]);
 
-  if (!user) return null;
+  if (!mounted || !user) return null;
 
   const handleRedirect = (url: string) => {
     if (!url) return;

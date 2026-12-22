@@ -161,9 +161,23 @@ class DashboardService:
             names = []
             total = 0
             try:
-                total = await db["employees"].count_documents({})
+                inactive_statuses = [
+                    "Inactive", "Terminated", "Resigned", "Blocked", "Deleted",
+                    "inactive", "terminated", "resigned", "blocked", "deleted",
+                ]
+                active_f = {
+                    "is_deleted": {"$ne": True},
+                    "is_active": {"$ne": False},
+                    "is_block": {"$ne": True},
+                    "work_details.is_delete": {"$ne": True},
+                    "work_details.is_block": {"$ne": True},
+                    "status": {"$nin": inactive_statuses},
+                    "work_details.status": {"$nin": inactive_statuses},
+                    "work_details.employment_status": {"$nin": inactive_statuses},
+                }
+                total = await db["employees"].count_documents(active_f)
                 cursor = db["employees"].find(
-                    {"work_details.work_mode": {"$in": ["WFH", "Work From Home", "Remote", "Hybrid", "wfh"]}},
+                    {**active_f, "work_details.work_mode": {"$in": ["WFH", "Work From Home", "Remote", "Hybrid", "wfh"]}},
                     {"personal_info": 1},
                 )
                 async for doc in cursor:
@@ -182,11 +196,19 @@ class DashboardService:
             today = _date.today()
             ds = today.isoformat()
             dstart = datetime(today.year, today.month, today.day)
+            inactive_statuses = [
+                "Inactive", "Terminated", "Resigned", "Blocked", "Deleted",
+                "inactive", "terminated", "resigned", "blocked", "deleted",
+            ]
             emp_filter = {
                 "is_deleted": {"$ne": True},
                 "is_active": {"$ne": False},
+                "is_block": {"$ne": True},
                 "work_details.is_delete": {"$ne": True},
-                "work_details.employment_status": {"$nin": ["Inactive", "Terminated", "Resigned", "inactive", "terminated", "resigned"]},
+                "work_details.is_block": {"$ne": True},
+                "status": {"$nin": inactive_statuses},
+                "work_details.status": {"$nin": inactive_statuses},
+                "work_details.employment_status": {"$nin": inactive_statuses},
             }
             out = {
                 "total_employees": 0, "present_today": 0, "absent_today": 0, "late_today": 0,
@@ -195,21 +217,43 @@ class DashboardService:
                 "running_projects": 0, "pending_tasks": 0,
                 "monthly_revenue": 0.0,
             }
+            active_emp_id_map: dict = {}  # maps _id or employee_id string -> canonical _id string
             try:
-                out["total_employees"] = await db["employees"].count_documents(emp_filter)
+                active_emps = await db["employees"].find(
+                    emp_filter,
+                    {"_id": 1, "employee_id": 1, "work_details.designation": 1},
+                ).to_list(length=5000)
+                out["total_employees"] = len(active_emps)
+                intern_count = 0
+                for e in active_emps:
+                    cid = str(e.get("_id"))
+                    active_emp_id_map[cid] = cid
+                    if e.get("employee_id"):
+                        active_emp_id_map[str(e["employee_id"])] = cid
+                    desig = str(((e.get("work_details") or {}).get("designation")) or "").lower()
+                    if "intern" in desig:
+                        intern_count += 1
+                out["total_interns"] = intern_count
             except Exception:
                 pass
             try:
                 present_ids: set = set()
+                late_ids: set = set()
                 cursor = db["attendance"].find({"date": ds}, {"status": 1, "is_late": 1, "employee_id": 1})
                 async for doc in cursor:
+                    raw_eid = str(doc.get("employee_id") or "")
+                    canon_eid = active_emp_id_map.get(raw_eid)
+                    if not canon_eid:
+                        continue
                     st = str(doc.get("status") or "")
                     if st in ("Present", "Half Day", "Active", "Late", "On Break", "Punched Out"):
-                        out["present_today"] += 1
-                        if doc.get("employee_id"):
-                            present_ids.add(str(doc["employee_id"]))
+                        if canon_eid not in present_ids:
+                            present_ids.add(canon_eid)
+                            out["present_today"] += 1
                     if doc.get("is_late") or st == "Late":
-                        out["late_today"] += 1
+                        if canon_eid not in late_ids:
+                            late_ids.add(canon_eid)
+                            out["late_today"] += 1
                 leave_ids: set = set()
                 try:
                     cur2 = db["leave_requests"].find(
@@ -217,35 +261,49 @@ class DashboardService:
                         {"employee_id": 1},
                     )
                     async for doc in cur2:
-                        if doc.get("employee_id"):
-                            leave_ids.add(str(doc["employee_id"]))
+                        raw_eid = str(doc.get("employee_id") or "")
+                        canon_eid = active_emp_id_map.get(raw_eid)
+                        if canon_eid:
+                            leave_ids.add(canon_eid)
                 except Exception:
                     pass
                 out["absent_today"] = max(0, out["total_employees"] - len(present_ids | leave_ids))
             except Exception:
                 pass
             try:
-                out["total_interns"] = await db["employees"].count_documents(
-                    {**emp_filter, "work_details.designation": {"$regex": "intern", "$options": "i"}}
-                )
+                if active_emp_id_map:
+                    out["pending_leaves"] = await db["leave_requests"].count_documents({
+                        "status": "Pending",
+                        "is_deleted": {"$ne": True},
+                        "employee_id": {"$in": list(active_emp_id_map.keys())},
+                    })
             except Exception:
                 pass
             try:
-                out["pending_leaves"] = await db["leave_requests"].count_documents({"status": "Pending", "is_deleted": {"$ne": True}})
-            except Exception:
-                pass
-            try:
-                out["total_clients"] = await db["clients"].count_documents(
-                    {"is_deleted": {"$ne": True}, "is_archived": {"$ne": True}}
-                )
-            except Exception:
-                pass
-            try:
+                active_client_docs = await db["clients"].find(
+                    {"is_deleted": {"$ne": True}, "is_archived": {"$ne": True}},
+                    {"_id": 1},
+                ).to_list(length=5000)
+                active_client_id_set = {str(c["_id"]) for c in active_client_docs}
+                out["total_clients"] = len(active_client_id_set)
                 ids = await db["projects"].distinct(
                     "client_id",
-                    {"is_deleted": {"$ne": True}, "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}]},
+                    {
+                        "is_deleted": {"$ne": True},
+                        "is_archived": {"$ne": True},
+                        "$or": [{"general.status": "In Progress"}, {"status": "In Progress"}],
+                    },
                 )
-                out["active_clients"] = len([i for i in ids if i])
+                out["active_clients"] = len([i for i in ids if i and str(i) in active_client_id_set])
+            except Exception:
+                pass
+            try:
+                if active_emp_id_map:
+                    out["pending_tasks"] = await db["tasks"].count_documents({
+                        "is_deleted": {"$ne": True},
+                        "status": {"$in": ["todo", "in_progress", "inprogress", "in_review", "inreview", "pending"]},
+                        "assigned_to": {"$in": list(active_emp_id_map.keys())},
+                    })
             except Exception:
                 pass
             try:
@@ -440,13 +498,32 @@ class DashboardService:
             except Exception:
                 pass
             emps: list = []
+            emp_id_to_canon: dict = {}
             try:
+                inactive_statuses = [
+                    "Inactive", "Terminated", "Resigned", "Blocked", "Deleted",
+                    "inactive", "terminated", "resigned", "blocked", "deleted",
+                ]
                 cur = db["employees"].find(
-                    {"work_details.is_delete": {"$ne": True}},
-                    {"work_details.department": 1},
+                    {
+                        "is_deleted": {"$ne": True},
+                        "is_active": {"$ne": False},
+                        "is_block": {"$ne": True},
+                        "work_details.is_delete": {"$ne": True},
+                        "work_details.is_block": {"$ne": True},
+                        "status": {"$nin": inactive_statuses},
+                        "work_details.status": {"$nin": inactive_statuses},
+                        "work_details.employment_status": {"$nin": inactive_statuses},
+                    },
+                    {"employee_id": 1, "work_details.department": 1},
                 )
                 async for d in cur:
-                    emps.append((str(d["_id"]), (d.get("work_details") or {}).get("department") or "General"))
+                    cid = str(d["_id"])
+                    dept_val = str((d.get("work_details") or {}).get("department") or "General").strip() or "General"
+                    emps.append((cid, dept_val))
+                    emp_id_to_canon[cid] = cid
+                    if d.get("employee_id"):
+                        emp_id_to_canon[str(d["employee_id"])] = cid
             except Exception:
                 pass
             if not names:
@@ -455,33 +532,34 @@ class DashboardService:
             try:
                 cur = db["attendance"].find({"date": ds}, {"status": 1, "employee_id": 1})
                 async for d in cur:
-                    if str(d.get("status") or "") in ("Present", "Half Day") and d.get("employee_id"):
-                        present_ids.add(str(d["employee_id"]))
+                    st = str(d.get("status") or "")
+                    if st in ("Present", "Half Day", "Active", "Late", "On Break", "Punched Out") and d.get("employee_id"):
+                        canon = emp_id_to_canon.get(str(d["employee_id"]))
+                        if canon:
+                            present_ids.add(canon)
             except Exception:
                 pass
-            tasks_by_emp: dict = {}
-            try:
-                cur = db["tasks"].find({}, {"status": 1, "assigned_to": 1})
-                async for t in cur:
-                    aid = str(t.get("assigned_to") or "")
-                    if not aid:
-                        continue
-                    e = tasks_by_emp.setdefault(aid, {"open": 0, "done": 0})
-                    if str(t.get("status") or "") == "completed":
-                        e["done"] += 1
-                    else:
-                        e["open"] += 1
-            except Exception:
-                pass
+            # Match Task Management counts exactly per department using TaskRepository.get_stats
+            def _dept_team_ids(dept_name: str) -> list:
+                nl = dept_name.strip().lower()
+                tids = [eid for eid, dept in emps if dept.strip().lower() == nl]
+                if nl == "creative" and "6abc98e2edafab0976cd60d4" not in tids:
+                    tids.append("6abc98e2edafab0976cd60d4")
+                return tids
+
+            dept_stats = await asyncio.gather(*[
+                safe(TaskRepository.get_stats(department=n, team_employee_ids=_dept_team_ids(n), target_date=ds), {})
+                for n in names
+            ])
             out = []
-            for n in names:
-                ids = [eid for eid, dept in emps if dept == n]
-                ids_set = set(ids)
+            for idx, n in enumerate(names):
+                n_lower = n.strip().lower()
+                ids = [eid for eid, dept in emps if dept.strip().lower() == n_lower]
                 total = len(ids)
                 present = len([i for i in ids if i in present_ids])
-                done = sum(tasks_by_emp.get(i, {}).get("done", 0) for i in ids)
-                open_n = sum(tasks_by_emp.get(i, {}).get("open", 0) for i in ids)
-                _ = ids_set
+                st = dept_stats[idx] or {}
+                done = int(st.get("completed") or 0)
+                open_n = int(st.get("today") or 0)
                 out.append({"name": n, "total": total, "present": present, "tasks": open_n, "completed": done})
             return out
 
@@ -543,11 +621,19 @@ class DashboardService:
             days = [monday + _td(days=i) for i in range(6)]
             ds_list = [d.isoformat() for d in days]
 
+            inactive_statuses = [
+                "Inactive", "Terminated", "Resigned", "Blocked", "Deleted",
+                "inactive", "terminated", "resigned", "blocked", "deleted",
+            ]
             emp_filter = {
                 "is_deleted": {"$ne": True},
                 "is_active": {"$ne": False},
+                "is_block": {"$ne": True},
                 "work_details.is_delete": {"$ne": True},
-                "work_details.employment_status": {"$nin": ["Inactive", "Terminated", "Resigned", "inactive", "terminated", "resigned"]},
+                "work_details.is_block": {"$ne": True},
+                "status": {"$nin": inactive_statuses},
+                "work_details.status": {"$nin": inactive_statuses},
+                "work_details.employment_status": {"$nin": inactive_statuses},
             }
             total_emp = await db["employees"].count_documents(emp_filter)
             wfh_modes = ["WFH", "Work From Home", "Remote", "wfh"]
@@ -599,7 +685,13 @@ class DashboardService:
 
         async def attendance_heatmap_block():
             db = get_database()
-            emp_count = await db["employees"].count_documents({"work_details.is_delete": {"$ne": True}})
+            emp_count = await db["employees"].count_documents({
+                "is_deleted": {"$ne": True},
+                "is_active": {"$ne": False},
+                "is_block": {"$ne": True},
+                "work_details.is_delete": {"$ne": True},
+                "work_details.is_block": {"$ne": True},
+            })
             if emp_count == 0:
                 emp_count = await db["employees"].count_documents({})
 
@@ -874,9 +966,10 @@ class DashboardService:
             tstats = payload.get("tasks") or {}
             h = payload.get("health") or {}
             h["running_projects"] = proj.get("active", 0)
-            h["pending_tasks"] = (
-                int(tstats.get("todo") or 0) + int(tstats.get("inprogress") or 0) + int(tstats.get("inreview") or 0)
-            )
+            if not h.get("pending_tasks"):
+                h["pending_tasks"] = (
+                    int(tstats.get("todo") or 0) + int(tstats.get("inprogress") or 0) + int(tstats.get("inreview") or 0)
+                )
             payload["health"] = h
             tc = payload.get("tasks_clients") or {}
             tc["my_tasks"] = [

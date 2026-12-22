@@ -134,11 +134,24 @@ export function SalesHub({ initialTab = "dashboard", setActive, onAction, isNew 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={openPricingModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-xs font-bold cursor-pointer transition shrink-0"
+            onClick={async () => {
+              try {
+                const list = liveServices.length > 0 ? liveServices : (await fetchInvoiceServices()) || [];
+                if (list.length === 0) {
+                  toast.error("No services configured yet");
+                  return;
+                }
+                const name = await exportServicesCatalogPdf(list);
+                toast.success(`Downloaded ${name}`);
+              } catch {
+                toast.error("Failed to export Services PDF");
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold cursor-pointer transition shrink-0"
+            title="Download Services Rate List PDF"
           >
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>Services &amp; Pricing</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>Download Services PDF</span>
           </button>
 
         {/* Tab Pills: ONLY show if user has access to MORE THAN 1 tab */}
