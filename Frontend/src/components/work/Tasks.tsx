@@ -3869,6 +3869,22 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
 
                               )}
 
+                              {task.transferRequest?.status === "pending" && (() => {
+                                const reqToName =
+                                  task.transferRequest.requested_to_details?.employee_name ||
+                                  empMap.get(String(task.transferRequest.requested_to || ""))?.name ||
+                                  "";
+                                return (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded"
+                                    title={reqToName ? `Transfer pending approval from ${reqToName}` : "Transfer request pending"}
+                                  >
+                                    <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Transfer Pending{reqToName ? ` → ${reqToName}` : ""}</span>
+                                  </span>
+                                );
+                              })()}
+
                             </div>
 
                             <div className="flex items-center gap-1.5">
@@ -4442,6 +4458,22 @@ export function Tasks({ setActive, isNew }: { setActive?: (route: string) => voi
                               </button>
 
                             )}
+
+                            {task.transferRequest?.status === "pending" && (() => {
+                              const reqToName =
+                                task.transferRequest.requested_to_details?.employee_name ||
+                                empMap.get(String(task.transferRequest.requested_to || ""))?.name ||
+                                "";
+                              return (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded"
+                                  title={reqToName ? `Transfer pending approval from ${reqToName}` : "Transfer request pending"}
+                                >
+                                  <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Transfer Pending{reqToName ? ` → ${reqToName}` : ""}</span>
+                                </span>
+                              );
+                            })()}
 
                           </div>
 
