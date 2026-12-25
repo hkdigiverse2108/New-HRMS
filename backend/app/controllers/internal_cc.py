@@ -52,6 +52,15 @@ def verify_internal_api_key(
     )
 
 
+def _clean_link(val: object) -> str:
+    s = str(val or "").strip()
+    if not s or s.lower() in ("not required", "n/a", "na", "none", "null", "-"):
+        return ""
+    if not (s.startswith("http://") or s.startswith("https://") or s.startswith("/")):
+        return ""
+    return s
+
+
 def _project_name(proj: dict | None) -> str:
     if not proj:
         return "Default Brand"
@@ -76,6 +85,7 @@ async def list_active_projects():
     database = db.db
     query = {
         "is_deleted": {"$ne": True},
+        "general.category": "Creative",
         "general.status": {"$nin": ["Archived", "Inactive", "Completed", "On Hold"]},
     }
     cursor = database["projects"].find(query, {"_id": 1, "general.project_name": 1, "project_name": 1, "name": 1})
@@ -155,8 +165,8 @@ async def get_ready_to_post(
                 "topic_title": it.get("topic_title") or "",
                 "topic_description": it.get("topic_description") or "",
                 "caption_text": it.get("caption_text") or "",
-                "media_url": editing.get("link") or "",
-                "thumbnail_url": thumb.get("link") or "",
+                "media_url": _clean_link(editing.get("link")),
+                "thumbnail_url": _clean_link(thumb.get("link")),
                 "approval_status": it.get("approval_status") or "",
                 "actual_posting_date": str(it.get("actual_posting_date") or "").split("T")[0],
                 "instagram_link": it.get("instagram_link") or "",
