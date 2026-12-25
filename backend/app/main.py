@@ -19,6 +19,7 @@ from app.controllers.task import router as task_router
 from app.controllers.client import router as client_router
 from app.controllers.project import router as project_router
 from app.controllers.content import router as content_router, public_router as public_content_router
+from app.controllers.internal_cc import internal_cc_router
 from app.controllers.activity import router as activity_router
 from app.controllers.research import router as research_router
 from app.controllers.remark import router as remark_router
@@ -219,6 +220,7 @@ app.include_router(hiring_router)
 app.include_router(interview_router)
 app.include_router(social_webhook_router)
 app.include_router(social_router)
+app.include_router(internal_cc_router)
 app.include_router(election_router)
 app.include_router(eom_router)
 app.include_router(ai_assistant_router)

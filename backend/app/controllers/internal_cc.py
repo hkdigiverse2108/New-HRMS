@@ -1,0 +1,206 @@
+import hashlib
+import hmac
+import re
+import time
+from datetime import datetime
+from typing import Optional
+
+from bson import ObjectId
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel
+
+from app.config import settings
+from app.database.db import db
+from app.redis.service import clear_pattern
+
+internal_cc_router = APIRouter(prefix="/internal/cc", tags=["Internal CC Sync"])
+
+
+def verify_internal_api_key(
+    request: Request,
+    x_api_key: str = Header("", alias="X-API-Key"),
+    x_hrms_ts: str = Header("", alias="X-HRMS-Timestamp"),
+    x_hrms_sig: str = Header("", alias="X-HRMS-Signature"),
+):
+    expected = (settings.INTERNAL_API_KEY or "").strip()
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="INTERNAL_API_KEY is not configured in HRMS",
+        )
+
+    # Preferred: HMAC-SHA256 signed request (raw secret never travels over the wire; 60s anti-replay window)
+    if x_hrms_ts and x_hrms_sig:
+        try:
+            ts = int(x_hrms_ts)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature timestamp")
+        if abs(int(time.time()) - ts) > 60:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Signed request expired")
+        msg = f"{ts}:{request.method.upper()}:{request.url.path}".encode("utf-8")
+        expected_sig = hmac.new(expected.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+        if hmac.compare_digest(x_hrms_sig.strip().lower(), expected_sig):
+            return
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid request signature")
+
+    if x_api_key and hmac.compare_digest(x_api_key.strip(), expected):
+        return
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid internal API authentication",
+    )
+
+
+def _project_name(proj: dict | None) -> str:
+    if not proj:
+        return "Default Brand"
+    general = proj.get("general") or {}
+    return (
+        general.get("project_name")
+        or proj.get("project_name")
+        or proj.get("name")
+        or "Default Brand"
+    )
+
+
+class MarkPublishedBody(BaseModel):
+    instagram_link: str = ""
+    actual_posting_date: Optional[str] = None
+    approval_status: str = "Published"
+    note: str = "Published via Posting Automation"
+
+
+@internal_cc_router.get("/projects", dependencies=[Depends(verify_internal_api_key)])
+async def list_active_projects():
+    database = db.db
+    query = {
+        "is_deleted": {"$ne": True},
+        "general.status": {"$nin": ["Archived", "Inactive", "Completed", "On Hold"]},
+    }
+    cursor = database["projects"].find(query, {"_id": 1, "general.project_name": 1, "project_name": 1, "name": 1})
+    raw = await cursor.to_list(length=500)
+    projects = [{"id": str(p["_id"]), "name": _project_name(p)} for p in raw]
+    projects.sort(key=lambda x: x["name"].lower())
+    return {"total": len(projects), "items": projects}
+
+
+@internal_cc_router.get("/ready-to-post", dependencies=[Depends(verify_internal_api_key)])
+async def get_ready_to_post(
+    project_id: Optional[str] = None,
+    approval_status: str = "",
+    include_published: bool = False,
+    date: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = Query(200, ge=1, le=500),
+):
+    database = db.db
+    query: dict = {"is_deleted": {"$ne": True}}
+    if project_id:
+        query["project_id"] = project_id
+    if approval_status.strip():
+        if include_published:
+            query["approval_status"] = {"$in": [approval_status.strip(), "Published"]}
+        else:
+            query["approval_status"] = approval_status.strip()
+    elif not include_published:
+        query["approval_status"] = {"$nin": ["Cancelled", "Published"]}
+    else:
+        query["approval_status"] = {"$ne": "Cancelled"}
+
+    if date:
+        query["schedule_date"] = {"$regex": f"^{re.escape(date.strip()[:10])}"}
+    else:
+        date_filter: dict = {}
+        if from_date:
+            date_filter["$gte"] = from_date
+        if to_date:
+            date_filter["$lte"] = to_date
+        if date_filter:
+            query["schedule_date"] = date_filter
+
+    if search and search.strip():
+        pattern = re.escape(search.strip())
+        query["$or"] = [
+            {"topic_title": {"$regex": pattern, "$options": "i"}},
+            {"caption_text": {"$regex": pattern, "$options": "i"}},
+            {"remark": {"$regex": pattern, "$options": "i"}},
+        ]
+
+    cursor = database["content_items"].find(query).sort("schedule_date", 1).limit(limit)
+    raw_items = await cursor.to_list(length=limit)
+
+    project_ids = list({str(it.get("project_id")) for it in raw_items if it.get("project_id")})
+    obj_ids = [ObjectId(pid) for pid in project_ids if ObjectId.is_valid(pid)]
+    projects_map: dict[str, dict] = {}
+    if obj_ids:
+        async for p in database["projects"].find({"_id": {"$in": obj_ids}}):
+            projects_map[str(p["_id"])] = p
+
+    items = []
+    for it in raw_items:
+        pid = str(it.get("project_id") or "")
+        proj = projects_map.get(pid)
+        editing = it.get("editing") or {}
+        thumb = it.get("thumbnail") or {}
+        items.append(
+            {
+                "id": str(it["_id"]),
+                "project_id": pid,
+                "project_name": _project_name(proj),
+                "schedule_date": str(it.get("schedule_date") or "").split("T")[0],
+                "content_type": it.get("content_type") or "Post",
+                "topic_title": it.get("topic_title") or "",
+                "topic_description": it.get("topic_description") or "",
+                "caption_text": it.get("caption_text") or "",
+                "media_url": editing.get("link") or "",
+                "thumbnail_url": thumb.get("link") or "",
+                "approval_status": it.get("approval_status") or "",
+                "actual_posting_date": str(it.get("actual_posting_date") or "").split("T")[0],
+                "instagram_link": it.get("instagram_link") or "",
+                "remark": it.get("remark") or "",
+            }
+        )
+
+    return {"total": len(items), "items": items}
+
+
+@internal_cc_router.post("/{content_id}/mark-published", dependencies=[Depends(verify_internal_api_key)])
+async def mark_content_published(content_id: str, body: MarkPublishedBody):
+    if not ObjectId.is_valid(content_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid content ID")
+    database = db.db
+    oid = ObjectId(content_id)
+    item = await database["content_items"].find_one({"_id": oid, "is_deleted": {"$ne": True}})
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Content item not found")
+
+    now_iso = datetime.utcnow().isoformat()
+    posting_date = body.actual_posting_date or now_iso.split("T")[0]
+    logs = list(item.get("logs") or [])
+    logs.append(
+        {
+            "userName": "Posting Automation",
+            "action": "Published",
+            "timestamp": now_iso,
+            "details": body.note,
+        }
+    )
+
+    update_doc: dict = {
+        "approval_status": body.approval_status or "Published",
+        "actual_posting_date": posting_date,
+        "updated_at": now_iso,
+        "logs": logs,
+    }
+    if body.instagram_link:
+        update_doc["instagram_link"] = body.instagram_link
+
+    await database["content_items"].update_one({"_id": oid}, {"$set": update_doc})
+    pid = str(item.get("project_id") or "")
+    if pid:
+        await clear_pattern(f"content:{pid}:*")
+    await clear_pattern("projects:*")
+    return {"success": True, "id": content_id, "approval_status": update_doc["approval_status"]}
