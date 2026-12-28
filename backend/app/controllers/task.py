@@ -939,15 +939,11 @@ async def request_task_transfer(task_id: str, data: TransferRequestPayload, curr
         
 
     role = current_user.get("work_details", {}).get("system_role", "Employee")
-
+    dept = str(current_user.get("work_details", {}).get("department", "") or current_user.get("department", "")).strip().lower()
     emp_id = str(current_user.get("_id") or current_user.get("id"))
-
     
-
-    if role not in ["Admin", "Subadmin", "HR"]:
-
+    if role not in ["Admin", "Subadmin", "HR"] and "operation" not in dept:
         if item.get("assigned_to") != emp_id:
-
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only assigned employee can transfer this task")
 
             

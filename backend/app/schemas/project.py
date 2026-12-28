@@ -392,6 +392,7 @@ class ProjectBase(BaseModel):
     daily_revenues: Optional[list[DailyRevenue]] = []
     renewal_history: Optional[list[ProjectRenewal]] = []
     is_archived: bool = False
+    hold_from_date: Optional[str] = None
     marketing_assignees: Optional[list[str]] = []
     currency: Optional[str] = "INR"
     logo: Optional[str] = None
@@ -489,6 +490,7 @@ class ProjectUpdate(BaseModel):
     daily_revenues: Optional[list[DailyRevenue]] = None
     date_ranges: Optional[list[DateRangeEntry]] = None
     is_archived: Optional[bool] = None
+    hold_from_date: Optional[str] = None
     marketing_assignees: Optional[list[str]] = None
     currency: Optional[str] = None
     logo: Optional[str] = None
@@ -499,6 +501,7 @@ class ProjectResponse(ProjectBase):
     updated_at: datetime
     is_deleted: bool = False
     is_archived: bool = False
+    hold_from_date: Optional[str] = None
     marketing_assignees: Optional[list[str]] = []
     marketing_assignees_details: Optional[list[dict]] = None
     currency: Optional[str] = "INR"

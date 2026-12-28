@@ -201,14 +201,22 @@ def _can_archive_project(current_user: dict) -> bool:
 
 
 @router.post("/{project_id}/archive", response_model=ProjectResponse, response_model_exclude_none=True)
-async def archive_project(project_id: str, status: Optional[bool] = Query(None), current_user: dict = Depends(get_current_employee)):
+async def archive_project(
+    project_id: str,
+    status: Optional[bool] = Query(None),
+    hold_from_date: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_employee),
+):
     if not _can_archive_project(current_user):
         raise HTTPException(status_code=403, detail="Only Administration, HR, or Finance can archive or unarchive projects.")
     item = await ProjectService.get_project_by_id(project_id)
     if not item or item.get("is_deleted"):
         raise HTTPException(status_code=404, detail="Project not found")
-    archive_status = True if status is None else status
-    success = await ProjectService.archive_project(project_id, status=archive_status)
+    if hold_from_date is not None:
+        success = await ProjectService.schedule_hold(project_id, hold_from_date)
+    else:
+        archive_status = True if status is None else status
+        success = await ProjectService.archive_project(project_id, status=archive_status)
     if not success:
         raise HTTPException(status_code=400, detail="Failed to archive project")
     await clear_pattern("projects:*")

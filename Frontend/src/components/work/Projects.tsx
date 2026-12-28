@@ -154,6 +154,7 @@ interface Project {
   }[] | undefined;
   custom_statuses?: string[] | undefined;
   is_archived?: boolean | undefined;
+  hold_from_date?: string | null | undefined;
   is_deleted?: boolean | undefined;
   marketing_assignees?: string[] | undefined;
   marketing_assignees_details?: any[] | undefined;
@@ -2162,6 +2163,7 @@ const mapBackendProject = (bp: any): Project => {
     creativeTeamDetails: bp.creative_team_details || {},
     credentials: bp.social_media_credentials || [],
     is_archived: Boolean(bp.is_archived),
+    hold_from_date: bp.hold_from_date || null,
     marketing_assignees: bp.marketing_assignees || [],
     marketing_assignees_details: bp.marketing_assignees_details || [],
     currency: bp.currency || "INR",
@@ -5486,16 +5488,94 @@ export function Projects({ isNew }: { isNew?: boolean }) {
     }
   };
 
-  const handleArchiveProject = async (project: Project, archive: boolean) => {
+  const [archiveScheduleModal, setArchiveScheduleModal] = useState<{
+    projects: Project[];
+    label: string;
+  } | null>(null);
+  const [archiveMode, setArchiveMode] = useState<"immediate" | "scheduled">("immediate");
+  const [archiveHoldDate, setArchiveHoldDate] = useState<string>(() => {
+    const d = new Date();
+    const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    const yyyy = nextMonth.getFullYear();
+    const mm = String(nextMonth.getMonth() + 1).padStart(2, "0");
+    return `${yyyy}-${mm}-01`;
+  });
+  const [isSavingArchiveSchedule, setIsSavingArchiveSchedule] = useState(false);
+
+  const openArchiveModal = (targetProjects: Project[], label: string) => {
+    const existingHold = targetProjects.find((p) => p.hold_from_date)?.hold_from_date;
+    if (existingHold) {
+      setArchiveMode("scheduled");
+      setArchiveHoldDate(existingHold);
+    } else {
+      const d = new Date();
+      const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      const yyyy = nextMonth.getFullYear();
+      const mm = String(nextMonth.getMonth() + 1).padStart(2, "0");
+      setArchiveHoldDate(`${yyyy}-${mm}-01`);
+      setArchiveMode("immediate");
+    }
+    setArchiveScheduleModal({ projects: targetProjects, label });
+  };
+
+  const confirmArchiveSchedule = async () => {
+    if (!archiveScheduleModal) return;
+    const { projects: targetProjects, label } = archiveScheduleModal;
+    setIsSavingArchiveSchedule(true);
     try {
-      if (archive) {
-        await api.post(`/projects/${project.id}/archive`);
-        toast.success(`Project "${project.name}" archived successfully.`);
+      if (archiveMode === "immediate") {
+        await Promise.all(targetProjects.map((sp) => api.post(`/projects/${sp.id}/archive`)));
+        toast.success(`"${label}" archived immediately.`);
+        triggerArchiveWhatsApp(targetProjects, true);
       } else {
-        await api.post(`/projects/${project.id}/unarchive`);
-        toast.success(`Project "${project.name}" restored to Active.`);
+        if (!archiveHoldDate) {
+          toast.error("Please select a hold start date");
+          setIsSavingArchiveSchedule(false);
+          return;
+        }
+        await Promise.all(
+          targetProjects.map((sp) =>
+            api.post(`/projects/${sp.id}/archive?hold_from_date=${encodeURIComponent(archiveHoldDate)}`)
+          )
+        );
+        toast.success(`"${label}" scheduled for Hold/Archive from ${archiveHoldDate.split("-").reverse().join("/")}.`);
       }
-      triggerArchiveWhatsApp([project], archive);
+      setArchiveScheduleModal(null);
+      await loadLiveData();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update project archive status");
+    } finally {
+      setIsSavingArchiveSchedule(false);
+    }
+  };
+
+  const clearScheduledHold = async () => {
+    if (!archiveScheduleModal) return;
+    const { projects: targetProjects, label } = archiveScheduleModal;
+    setIsSavingArchiveSchedule(true);
+    try {
+      await Promise.all(
+        targetProjects.map((sp) => api.post(`/projects/${sp.id}/archive?hold_from_date=clear`))
+      );
+      toast.success(`Cleared scheduled hold for "${label}".`);
+      setArchiveScheduleModal(null);
+      await loadLiveData();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to clear scheduled hold");
+    } finally {
+      setIsSavingArchiveSchedule(false);
+    }
+  };
+
+  const handleArchiveProject = async (project: Project, archive: boolean) => {
+    if (archive) {
+      openArchiveModal([project], project.name);
+      return;
+    }
+    try {
+      await api.post(`/projects/${project.id}/unarchive`);
+      toast.success(`Project "${project.name}" restored to Active.`);
+      triggerArchiveWhatsApp([project], false);
       await loadLiveData();
     } catch (err: any) {
       toast.error(err?.message || "Failed to update project archive status");
@@ -5505,18 +5585,14 @@ export function Projects({ isNew }: { isNew?: boolean }) {
   const handleArchiveBrandProjects = async (group: any, archive: boolean) => {
     const subProjects: Project[] = group?.subProjects?.length ? group.subProjects : (group?.primaryProject ? [group.primaryProject] : []);
     if (subProjects.length === 0) return;
+    if (archive) {
+      openArchiveModal(subProjects, group.displayName || "Brand");
+      return;
+    }
     try {
-      await Promise.all(
-        subProjects.map((sp) =>
-          api.post(`/projects/${sp.id}/${archive ? "archive" : "unarchive"}`)
-        )
-      );
-      toast.success(
-        archive
-          ? `All ${subProjects.length} project(s) for "${group.displayName}" archived successfully.`
-          : `All ${subProjects.length} project(s) for "${group.displayName}" restored to Active.`
-      );
-      triggerArchiveWhatsApp(subProjects, archive);
+      await Promise.all(subProjects.map((sp) => api.post(`/projects/${sp.id}/unarchive`)));
+      toast.success(`All ${subProjects.length} project(s) for "${group.displayName}" restored to Active.`);
+      triggerArchiveWhatsApp(subProjects, false);
       await loadLiveData();
     } catch (err: any) {
       toast.error(err?.message || "Failed to update project archive status");
@@ -7760,14 +7836,27 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                       "flex items-center gap-2 px-3.5 py-2 font-bold text-xs rounded-xl transition-all shadow-sm border",
                       project.is_archived
                         ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 hover:bg-emerald-500/20"
+                        : project.hold_from_date
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
                         : "bg-muted text-muted-foreground border-border/50 hover:bg-amber-500/10 hover:text-amber-600 hover:border-amber-500/20"
                     )}
-                    title={project.is_archived ? "Restore project to Active" : "Archive project"}
+                    title={
+                      project.is_archived
+                        ? "Restore project to Active"
+                        : project.hold_from_date
+                        ? `Scheduled Hold from ${project.hold_from_date.split("-").reverse().join("/")} — Click to edit`
+                        : "Archive project"
+                    }
                   >
                     {project.is_archived ? (
                       <>
                         <ArchiveRestore className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Unarchive</span>
+                      </>
+                    ) : project.hold_from_date ? (
+                      <>
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Hold: {project.hold_from_date.split("-").reverse().join("/")}</span>
                       </>
                     ) : (
                       <>
@@ -18154,6 +18243,125 @@ export function Projects({ isNew }: { isNew?: boolean }) {
 
 
       {renderSmmModals()}
+
+      {/* Archive / Schedule Hold Modal */}
+      {archiveScheduleModal && (
+        <div
+          className="fixed inset-0 z-[500] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+          onClick={() => !isSavingArchiveSchedule && setArchiveScheduleModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-card shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-muted/20">
+              <div>
+                <h3 className="text-base font-black text-foreground flex items-center gap-2">
+                  <Archive className="w-4 h-4 text-amber-600" /> Hold / Archive Project
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-xs">
+                  {archiveScheduleModal.label}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingArchiveSchedule}
+                onClick={() => setArchiveScheduleModal(null)}
+                className="p-1.5 rounded-lg hover:bg-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setArchiveMode("immediate")}
+                  className={cn(
+                    "px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer",
+                    archiveMode === "immediate"
+                      ? "bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300"
+                      : "bg-background border-border text-muted-foreground hover:bg-muted/40"
+                  )}
+                >
+                  Hold / Archive Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArchiveMode("scheduled")}
+                  className={cn(
+                    "px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer",
+                    archiveMode === "scheduled"
+                      ? "bg-primary/15 border-primary text-primary"
+                      : "bg-background border-border text-muted-foreground hover:bg-muted/40"
+                  )}
+                >
+                  Schedule from Date
+                </button>
+              </div>
+
+              {archiveMode === "immediate" ? (
+                <p className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3 border border-border/50">
+                  Project will be moved to <strong>Archived Projects</strong> right now and its pending tasks will be hidden immediately.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-foreground block">
+                    Hold / Archive Starting From Date
+                  </label>
+                  <DatePicker
+                    value={archiveHoldDate}
+                    onChange={(val) => setArchiveHoldDate(val)}
+                    displayFormat="dd-MM-yyyy"
+                    placeholder="Select start date..."
+                    className="w-full h-10 bg-background border border-border rounded-xl text-sm font-medium"
+                  />
+                  <p className="text-[11px] text-muted-foreground bg-primary/5 rounded-xl p-3 border border-primary/20">
+                    Project stays <strong>Active</strong> until 1 day before this date. Tasks from{" "}
+                    <strong>{archiveHoldDate ? archiveHoldDate.split("-").reverse().join("/") : "this date"}</strong>{" "}
+                    onwards are hidden immediately, and on that date the project auto-archives.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+                <div>
+                  {archiveScheduleModal.projects.some((p) => p.hold_from_date) && (
+                    <button
+                      type="button"
+                      disabled={isSavingArchiveSchedule}
+                      onClick={clearScheduledHold}
+                      className="px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      Clear Scheduled Hold
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSavingArchiveSchedule}
+                    onClick={() => setArchiveScheduleModal(null)}
+                    className="px-4 py-2 rounded-xl border border-border text-xs font-bold hover:bg-muted cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingArchiveSchedule}
+                    onClick={confirmArchiveSchedule}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    {isSavingArchiveSchedule && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {archiveMode === "immediate" ? "Archive Now" : "Save Scheduled Hold"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

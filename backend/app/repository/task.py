@@ -218,6 +218,36 @@ class TaskRepository:
             archived_proj_ids.append(str(p["_id"]))
             archived_proj_ids.append(p["_id"])
 
+        today_ist_str = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().isoformat()
+        scheduled_hold_projs = await db["projects"].find(
+            {
+                "is_deleted": {"$ne": True},
+                "is_archived": {"$ne": True},
+                "hold_from_date": {"$exists": True, "$nin": [None, ""]},
+            },
+            {"_id": 1, "hold_from_date": 1},
+        ).to_list(length=5000)
+        scheduled_hold_nor = []
+        for sp in scheduled_hold_projs:
+            hdate = str(sp.get("hold_from_date") or "").strip()
+            if not hdate:
+                continue
+            if hdate <= today_ist_str:
+                archived_proj_ids.append(str(sp["_id"]))
+                archived_proj_ids.append(sp["_id"])
+            else:
+                try:
+                    hdate_dt = datetime.strptime(hdate, "%Y-%m-%d")
+                    scheduled_hold_nor.append({
+                        "project_id": {"$in": [str(sp["_id"]), sp["_id"]]},
+                        "$or": [{"due_date": {"$gte": hdate}}, {"due_date": {"$gte": hdate_dt}}],
+                    })
+                except Exception:
+                    scheduled_hold_nor.append({
+                        "project_id": {"$in": [str(sp["_id"]), sp["_id"]]},
+                        "due_date": {"$gte": hdate},
+                    })
+
         and_conditions = [
             {"is_deleted": is_deleted}, 
             {"is_archived": {"$ne": True}},
@@ -226,6 +256,8 @@ class TaskRepository:
         ]
         if archived_proj_ids:
             and_conditions.append({"project_id": {"$nin": archived_proj_ids}})
+        if scheduled_hold_nor:
+            and_conditions.append({"$nor": scheduled_hold_nor})
         
         if involved_emp_id:
             and_conditions.append({
@@ -605,6 +637,36 @@ class TaskRepository:
             archived_proj_ids.append(str(p["_id"]))
             archived_proj_ids.append(p["_id"])
 
+        today_ist_str = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().isoformat()
+        scheduled_hold_projs = await db["projects"].find(
+            {
+                "is_deleted": {"$ne": True},
+                "is_archived": {"$ne": True},
+                "hold_from_date": {"$exists": True, "$nin": [None, ""]},
+            },
+            {"_id": 1, "hold_from_date": 1},
+        ).to_list(length=5000)
+        scheduled_hold_nor = []
+        for sp in scheduled_hold_projs:
+            hdate = str(sp.get("hold_from_date") or "").strip()
+            if not hdate:
+                continue
+            if hdate <= today_ist_str:
+                archived_proj_ids.append(str(sp["_id"]))
+                archived_proj_ids.append(sp["_id"])
+            else:
+                try:
+                    hdate_dt = datetime.strptime(hdate, "%Y-%m-%d")
+                    scheduled_hold_nor.append({
+                        "project_id": {"$in": [str(sp["_id"]), sp["_id"]]},
+                        "$or": [{"due_date": {"$gte": hdate}}, {"due_date": {"$gte": hdate_dt}}],
+                    })
+                except Exception:
+                    scheduled_hold_nor.append({
+                        "project_id": {"$in": [str(sp["_id"]), sp["_id"]]},
+                        "due_date": {"$gte": hdate},
+                    })
+
         common_conditions = [
             {"is_deleted": False},
             {"is_archived": {"$ne": True}},
@@ -613,6 +675,8 @@ class TaskRepository:
         ]
         if archived_proj_ids:
             common_conditions.append({"project_id": {"$nin": archived_proj_ids}})
+        if scheduled_hold_nor:
+            common_conditions.append({"$nor": scheduled_hold_nor})
         if involved_emp_id:
             common_conditions.append({
                 "$or": [

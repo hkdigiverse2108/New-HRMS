@@ -234,6 +234,8 @@ class ProjectService:
         if cached is not None:
             return cached
 
+        await ProjectService.process_scheduled_holds()
+
         result = await ProjectRepository.get_all(is_deleted, client_id, category, priority, status, search, whatsapp_status, festival_posts, has_content_calendar, is_onhold, followup_due, feedback_due, cc_status, is_archived, page, limit)
         client_cache = {}
         emp_cache = {}
@@ -1361,12 +1363,65 @@ class ProjectService:
                 if ObjectId.is_valid(str(project_id)):
                     p_query["$or"].append({"project_id": ObjectId(str(project_id))})
                 await db["tasks"].update_many(p_query, {"$set": {"is_archived": bool(status)}})
+                # Clear scheduled hold_from_date once archived or unarchived
+                proj_q = {"_id": ObjectId(str(project_id))} if ObjectId.is_valid(str(project_id)) else {"_id": project_id}
+                await db["projects"].update_one(proj_q, {"$set": {"hold_from_date": None}})
                 await clear_pattern("tasks:*")
             except Exception:
                 pass
             await clear_pattern("projects:*")
             await delete_cache(f"project:{project_id}")
         return res
+
+    @staticmethod
+    async def schedule_hold(project_id: str, hold_from_date: Optional[str]):
+        from datetime import datetime, timedelta
+        from app.database.db import get_database
+        from bson import ObjectId
+        db = get_database()
+        today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().isoformat()
+        clean_date = (hold_from_date or "").strip()
+
+        if not clean_date or clean_date.lower() == "clear":
+            proj_q = {"_id": ObjectId(str(project_id))} if ObjectId.is_valid(str(project_id)) else {"_id": project_id}
+            await db["projects"].update_one(proj_q, {"$set": {"hold_from_date": None, "updated_at": datetime.utcnow()}})
+            await clear_pattern("tasks:*")
+            await clear_pattern("projects:*")
+            await delete_cache(f"project:{project_id}")
+            return True
+
+        if clean_date <= today_ist:
+            return await ProjectService.archive_project(project_id, status=True)
+
+        proj_q = {"_id": ObjectId(str(project_id))} if ObjectId.is_valid(str(project_id)) else {"_id": project_id}
+        await db["projects"].update_one(
+            proj_q,
+            {"$set": {"hold_from_date": clean_date, "is_archived": False, "updated_at": datetime.utcnow()}},
+        )
+        await clear_pattern("tasks:*")
+        await clear_pattern("projects:*")
+        await delete_cache(f"project:{project_id}")
+        return True
+
+    @staticmethod
+    async def process_scheduled_holds():
+        from datetime import datetime, timedelta
+        try:
+            from app.database.db import get_database
+            db = get_database()
+            today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().isoformat()
+            due_projs = await db["projects"].find(
+                {
+                    "is_deleted": {"$ne": True},
+                    "is_archived": {"$ne": True},
+                    "hold_from_date": {"$exists": True, "$nin": [None, ""], "$lte": today_ist},
+                },
+                {"_id": 1},
+            ).to_list(length=500)
+            for p in due_projs:
+                await ProjectService.archive_project(str(p["_id"]), status=True)
+        except Exception:
+            pass
 
     @staticmethod
     async def delete_marketing_campaign(project_id: str, campaign_name: str):

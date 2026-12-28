@@ -195,6 +195,17 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   const customBlankRef = useRef<HTMLDivElement | null>(null);
   const OTHER_BLANK_ID = "__other_blank__";
 
+  // Per-generation content override for any template (never modifies saved DB template)
+  const [isEditingContent, setIsEditingContent] = useState(false);
+  const [customEditedHtml, setCustomEditedHtml] = useState<string | null>(null);
+  const templateEditorRef = useRef<HTMLDivElement | null>(null);
+  const blankSyncTimerRef = useRef<any>(null);
+
+  useEffect(() => {
+    setIsEditingContent(false);
+    setCustomEditedHtml(null);
+  }, [selectedTempId]);
+
   // Letterhead State
   const [letterhead, setLetterhead] = useState<LetterheadConfig>(() => {
     if (typeof window !== "undefined") {
@@ -526,6 +537,9 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   };
 
   const previewContent = useMemo(() => {
+    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
+      return customEditedHtml;
+    }
     if (!selectedTemp?.content) return "";
     let content = selectedTemp.content;
 
@@ -586,8 +600,19 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     return distributeBlocksToPages(blocks);
   }, [previewContent]);
 
-  const handlePrint = () => {
+  const commitInlineEditIfOpen = async (): Promise<boolean> => {
+    if (isEditingContent && templateEditorRef.current) {
+      setCustomEditedHtml(templateEditorRef.current.innerHTML);
+      setIsEditingContent(false);
+      await new Promise((r) => setTimeout(r, 90));
+      return true;
+    }
+    return false;
+  };
+
+  const handlePrint = async () => {
     if (!selectedTemp) return;
+    await commitInlineEditIfOpen();
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
 
@@ -638,7 +663,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${selectedTemp.name} - ${customVars["employee_name"] || "Document"}</title>
+          <title>${selectedTemp.name} - ${selectedEmp?.name || customVars["employee_name"] || customVars["candidate_name"] || "Document"}</title>
           <style>
             @page {
               size: A4 portrait;
@@ -832,10 +857,17 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   const handleExportPDF = async () => {
     if (!selectedTemp || isExporting) return;
     setIsExporting(true);
+    await commitInlineEditIfOpen();
 
     const cleanName = (s: string) => s.replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim();
     const docName = cleanName(selectedTemp.name);
-    const empNameStr = selectedEmp ? cleanName(selectedEmp.name) : "Document";
+    const rawEmpName =
+      selectedEmp?.name ||
+      customVars["employee_name"] ||
+      customVars["candidate_name"] ||
+      customVars["client_name"] ||
+      "";
+    const empNameStr = rawEmpName ? cleanName(rawEmpName) : "Document";
     const fileName = `${docName} - ${empNameStr}.pdf`;
 
     const originalBodyStyle = document.body.style.cssText;
@@ -1454,7 +1486,15 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
                     ref={customBlankRef}
                     contentEditable
                     suppressContentEditableWarning
-                    onInput={(e) => setCustomBlankHtml((e.currentTarget as HTMLDivElement).innerHTML)}
+                    onInput={(e) => {
+                      const html = (e.currentTarget as HTMLDivElement).innerHTML;
+                      if (blankSyncTimerRef.current) clearTimeout(blankSyncTimerRef.current);
+                      blankSyncTimerRef.current = setTimeout(() => setCustomBlankHtml(html), 200);
+                    }}
+                    onBlur={(e) => {
+                      if (blankSyncTimerRef.current) clearTimeout(blankSyncTimerRef.current);
+                      setCustomBlankHtml((e.currentTarget as HTMLDivElement).innerHTML);
+                    }}
                     onPaste={(e) => {
                       const html = e.clipboardData.getData("text/html");
                       if (!html) return;
@@ -1540,9 +1580,51 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
                 A4 • ~{pageSections.length} {pageSections.length === 1 ? "Page" : "Pages"}
               </span>
             </div>
-            <span className="flex items-center gap-2 text-xs font-bold text-emerald-600 bg-emerald-500/10 px-2.5 py-1 rounded-md">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Real-time A4 View
-            </span>
+            <div className="flex items-center gap-2">
+              {selectedTemp && selectedTempId !== OTHER_BLANK_ID && (
+                <>
+                  {customEditedHtml !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomEditedHtml(null);
+                        setIsEditingContent(false);
+                        toast.success("Reset to original template");
+                      }}
+                      className="px-2.5 py-1 text-xs font-bold rounded-md border border-border bg-background hover:bg-muted text-muted-foreground cursor-pointer transition-colors"
+                    >
+                      Reset to Template
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingContent) {
+                        if (templateEditorRef.current) {
+                          setCustomEditedHtml(templateEditorRef.current.innerHTML);
+                        }
+                        setIsEditingContent(false);
+                      } else {
+                        if (customEditedHtml === null) {
+                          setCustomEditedHtml(previewContent);
+                        }
+                        setIsEditingContent(true);
+                      }
+                    }}
+                    className={`px-3 py-1 text-xs font-bold rounded-md border cursor-pointer transition-colors ${
+                      isEditingContent
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background hover:bg-muted text-foreground border-border"
+                    }`}
+                  >
+                    {isEditingContent ? "Done Editing (Preview)" : "Edit Content"}
+                  </button>
+                </>
+              )}
+              <span className="flex items-center gap-2 text-xs font-bold text-emerald-600 bg-emerald-500/10 px-2.5 py-1 rounded-md">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Real-time A4 View
+              </span>
+            </div>
           </div>
 
           {!selectedTemp ? (
@@ -1552,6 +1634,49 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
               <p className="text-sm text-muted-foreground max-w-sm">
                 Select an employee or Manual Entry and a document template to view the live preview.
               </p>
+            </div>
+          ) : isEditingContent && selectedTempId !== OTHER_BLANK_ID ? (
+            <div className="flex-grow flex flex-col bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-muted/40 border-b border-border/60">
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => document.execCommand("bold")} className="px-2.5 py-1 rounded-md border border-border/60 bg-background hover:bg-muted text-xs font-black cursor-pointer" title="Bold">B</button>
+                  <button type="button" onClick={() => document.execCommand("italic")} className="px-2.5 py-1 rounded-md border border-border/60 bg-background hover:bg-muted text-xs italic font-semibold cursor-pointer" title="Italic">I</button>
+                  <button type="button" onClick={() => document.execCommand("underline")} className="px-2.5 py-1 rounded-md border border-border/60 bg-background hover:bg-muted text-xs underline font-semibold cursor-pointer" title="Underline">U</button>
+                  <button type="button" onClick={() => document.execCommand("insertUnorderedList")} className="px-2.5 py-1 rounded-md border border-border/60 bg-background hover:bg-muted text-xs font-semibold cursor-pointer" title="Bullet List">• List</button>
+                </div>
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Edit lines for this download only (saved template will not change)
+                </span>
+              </div>
+              <div
+                ref={(el) => {
+                  templateEditorRef.current = el;
+                  if (el && el.dataset.initialized !== "1") {
+                    el.innerHTML = customEditedHtml ?? previewContent;
+                    el.dataset.initialized = "1";
+                  }
+                }}
+                contentEditable
+                suppressContentEditableWarning
+                onPaste={(e) => {
+                  const html = e.clipboardData.getData("text/html");
+                  if (!html) return;
+                  e.preventDefault();
+                  const parser = new DOMParser();
+                  const doc = parser.parseFromString(html, "text/html");
+                  doc.body.querySelectorAll("*").forEach((node) => {
+                    const el = node as HTMLElement;
+                    if (el.style) {
+                      el.style.backgroundColor = "";
+                      el.style.background = "";
+                      el.style.color = "";
+                    }
+                    el.removeAttribute("class");
+                  });
+                  document.execCommand("insertHTML", false, doc.body.innerHTML);
+                }}
+                className="document-preview-body flex-1 p-6 overflow-y-auto bg-white text-slate-900 focus:outline-none min-h-[520px]"
+              />
             </div>
           ) : (
             <A4Fit className="flex-grow p-1 sm:p-4 flex flex-col items-center space-y-4 sm:space-y-6">
