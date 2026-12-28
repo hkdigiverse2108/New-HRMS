@@ -398,11 +398,8 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
         id: OTHER_BLANK_ID,
         name: "Other (Blank Letterhead — Custom Paste)",
         category: "Custom",
-        description: "Fixed header & footer; paste formatted content from ChatGPT or Docs",
         content: customBlankHtml,
-        variables: [],
-        updatedAt: "",
-      } as DocumentTemplate;
+      } as TemplateItem;
     }
     return templates.find((t) => t.id === selectedTempId);
   }, [templates, selectedTempId, customBlankHtml]);
@@ -444,7 +441,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     if (!selectedTemp?.content) return;
     const matches = selectedTemp.content.match(/{{([a-zA-Z0-9_]+)}}/g);
     if (!matches) return;
-    const extracted = Array.from(new Set(matches.map((m) => m.replace(/[{}]/g, "").trim())));
+    const extracted: string[] = Array.from(new Set(matches.map((m: string) => m.replace(/[{}]/g, "").trim())));
 
     const nextVars: Record<string, string> = {};
     const today = new Date().toISOString().split("T")[0];
@@ -494,27 +491,6 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     });
   }, [selectedEmpId, selectedEmp, selectedTempId, letterhead.companyName]);
 
-  // Extract variables dynamically ONLY from active content (hides fields whose lines were removed in Edit Content)
-  const templatePlaceholders = useMemo(() => {
-    if (!selectedTemp?.content) return userCustomKeys;
-    const matches = selectedTemp.content.match(/{{([a-zA-Z0-9_]+)}}/g);
-    let extracted = matches
-      ? Array.from(new Set(matches.map((m) => m.replace(/[{}]/g, "").trim())))
-      : [];
-
-    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
-      const plain = customEditedHtml.replace(/<[^>]*>/g, " ");
-      extracted = extracted.filter((k) => {
-        if (customEditedHtml.includes(`{{${k}}}`) || plain.includes(`[${k}]`)) return true;
-        const val = getVarValue(k);
-        if (val && plain.includes(isDateField(k) ? formatDateDDMMYYYY(val) : val)) return true;
-        return false;
-      });
-    }
-
-    return Array.from(new Set([...extracted, ...userCustomKeys]));
-  }, [selectedTemp, userCustomKeys, customEditedHtml, selectedTempId, customVars, selectedEmp]);
-
   const isDateField = (key: string): boolean => {
     const norm = key.toLowerCase().replace(/[\s_-]+/g, "");
     return norm.includes("date") || norm === "doj" || norm === "today" || norm === "effectivefrom" || norm === "validtill";
@@ -531,6 +507,27 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     }
     return trimmed;
   };
+
+  // Extract variables dynamically ONLY from active content (hides fields whose lines were removed in Edit Content)
+  const templatePlaceholders = useMemo(() => {
+    if (!selectedTemp?.content) return userCustomKeys;
+    const matches = selectedTemp.content.match(/{{([a-zA-Z0-9_]+)}}/g);
+    let extracted: string[] = matches
+      ? Array.from(new Set(matches.map((m: string) => m.replace(/[{}]/g, "").trim())))
+      : [];
+
+    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
+      const plain = customEditedHtml.replace(/<[^>]*>/g, " ");
+      extracted = extracted.filter((k) => {
+        if (customEditedHtml.includes(`{{${k}}}`) || plain.includes(`[${k}]`)) return true;
+        const val = getVarValue(k);
+        if (val && plain.includes(isDateField(k) ? formatDateDDMMYYYY(val) : val)) return true;
+        return false;
+      });
+    }
+
+    return Array.from(new Set([...extracted, ...userCustomKeys]));
+  }, [selectedTemp, userCustomKeys, customEditedHtml, selectedTempId, customVars, selectedEmp]);
 
   const formatValueForDateInput = (val: string): string => {
     if (!val) return "";
@@ -555,7 +552,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     let content = baseContent;
 
     // Replace {{key}} placeholders
-    content = content.replace(/{{([^}]+)}}/g, (_match, rawKey) => {
+    content = content.replace(/{{([^}]+)}}/g, (_match: string, rawKey: string) => {
       const key = rawKey.trim();
       const val = getVarValue(key);
       if (val !== undefined && val !== "") {
@@ -566,7 +563,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
 
     // Also replace [key] placeholders in edited content if user fills sidebar fields after editing
     if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
-      content = content.replace(/\[([a-zA-Z0-9_]+)\]/g, (full, rawKey) => {
+      content = content.replace(/\[([a-zA-Z0-9_]+)\]/g, (full: string, rawKey: string) => {
         const key = rawKey.trim();
         const val = getVarValue(key);
         if (val !== undefined && val !== "") {
@@ -1670,9 +1667,9 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
               <div
                 ref={(el) => {
                   templateEditorRef.current = el;
-                  if (el && el.dataset.initialized !== "1") {
+                  if (el && el.dataset["initialized"] !== "1") {
                     el.innerHTML = customEditedHtml ?? previewContent;
-                    el.dataset.initialized = "1";
+                    el.dataset["initialized"] = "1";
                   }
                 }}
                 contentEditable
