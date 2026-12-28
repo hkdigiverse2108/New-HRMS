@@ -80,14 +80,29 @@ class MarkPublishedBody(BaseModel):
     note: str = "Published via Posting Automation"
 
 
+def _active_creative_proj_query() -> dict:
+    from datetime import timedelta
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().isoformat()
+    inactive = ["Archived", "Inactive", "Completed", "On Hold", "Cancelled", "Closed"]
+    return {
+        "is_deleted": {"$ne": True},
+        "is_archived": {"$ne": True},
+        "general.category": "Creative",
+        "general.status": {"$nin": inactive},
+        "status": {"$nin": inactive},
+        "$or": [
+            {"hold_from_date": {"$exists": False}},
+            {"hold_from_date": None},
+            {"hold_from_date": ""},
+            {"hold_from_date": {"$gt": today_ist}},
+        ],
+    }
+
+
 @internal_cc_router.get("/projects", dependencies=[Depends(verify_internal_api_key)])
 async def list_active_projects():
     database = db.db
-    query = {
-        "is_deleted": {"$ne": True},
-        "general.category": "Creative",
-        "general.status": {"$nin": ["Archived", "Inactive", "Completed", "On Hold"]},
-    }
+    query = _active_creative_proj_query()
     cursor = database["projects"].find(query, {"_id": 1, "general.project_name": 1, "project_name": 1, "name": 1})
     raw = await cursor.to_list(length=500)
     projects = [{"id": str(p["_id"]), "name": _project_name(p)} for p in raw]
@@ -107,11 +122,7 @@ async def get_ready_to_post(
     limit: int = Query(200, ge=1, le=500),
 ):
     database = db.db
-    proj_query: dict = {
-        "is_deleted": {"$ne": True},
-        "general.category": "Creative",
-        "general.status": {"$nin": ["Archived", "Inactive", "Completed", "On Hold"]},
-    }
+    proj_query: dict = _active_creative_proj_query()
     if project_id:
         if not ObjectId.is_valid(project_id):
             return {"total": 0, "items": []}
@@ -122,10 +133,18 @@ async def get_ready_to_post(
     if not projects_map:
         return {"total": 0, "items": []}
 
+    hold_nor = []
+    for pid, proj in projects_map.items():
+        hdate = str(proj.get("hold_from_date") or "").strip()
+        if hdate:
+            hold_nor.append({"project_id": pid, "schedule_date": {"$gte": hdate}})
+
     query: dict = {
         "is_deleted": {"$ne": True},
         "project_id": {"$in": list(projects_map.keys())},
     }
+    if hold_nor:
+        query["$nor"] = hold_nor
     if approval_status.strip():
         if include_published:
             query["approval_status"] = {"$in": [approval_status.strip(), "Published"]}
