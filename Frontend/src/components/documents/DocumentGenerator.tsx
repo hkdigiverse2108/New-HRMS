@@ -494,16 +494,26 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     });
   }, [selectedEmpId, selectedEmp, selectedTempId, letterhead.companyName]);
 
-  // Extract variables dynamically ONLY from selected template content
+  // Extract variables dynamically ONLY from active content (hides fields whose lines were removed in Edit Content)
   const templatePlaceholders = useMemo(() => {
     if (!selectedTemp?.content) return userCustomKeys;
     const matches = selectedTemp.content.match(/{{([a-zA-Z0-9_]+)}}/g);
-    const extracted = matches
+    let extracted = matches
       ? Array.from(new Set(matches.map((m) => m.replace(/[{}]/g, "").trim())))
       : [];
 
+    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
+      const plain = customEditedHtml.replace(/<[^>]*>/g, " ");
+      extracted = extracted.filter((k) => {
+        if (customEditedHtml.includes(`{{${k}}}`) || plain.includes(`[${k}]`)) return true;
+        const val = getVarValue(k);
+        if (val && plain.includes(isDateField(k) ? formatDateDDMMYYYY(val) : val)) return true;
+        return false;
+      });
+    }
+
     return Array.from(new Set([...extracted, ...userCustomKeys]));
-  }, [selectedTemp, userCustomKeys]);
+  }, [selectedTemp, userCustomKeys, customEditedHtml, selectedTempId, customVars, selectedEmp]);
 
   const isDateField = (key: string): boolean => {
     const norm = key.toLowerCase().replace(/[\s_-]+/g, "");
@@ -537,25 +547,34 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
   };
 
   const previewContent = useMemo(() => {
-    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
-      return customEditedHtml;
-    }
-    if (!selectedTemp?.content) return "";
-    let content = selectedTemp.content;
+    const baseContent =
+      customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID
+        ? customEditedHtml
+        : selectedTemp?.content || "";
+    if (!baseContent) return "";
+    let content = baseContent;
 
-    // Replace placeholders cleanly without extra badges so line wrapping matches template exactly
-    content = content.replace(/{{([^}]+)}}/g, (match, rawKey) => {
+    // Replace {{key}} placeholders
+    content = content.replace(/{{([^}]+)}}/g, (_match, rawKey) => {
       const key = rawKey.trim();
       const val = getVarValue(key);
       if (val !== undefined && val !== "") {
-        if (isDateField(key)) {
-          return formatDateDDMMYYYY(val);
-        }
-        return val;
+        return isDateField(key) ? formatDateDDMMYYYY(val) : val;
       }
-
       return `[${key}]`;
     });
+
+    // Also replace [key] placeholders in edited content if user fills sidebar fields after editing
+    if (customEditedHtml !== null && selectedTempId !== OTHER_BLANK_ID) {
+      content = content.replace(/\[([a-zA-Z0-9_]+)\]/g, (full, rawKey) => {
+        const key = rawKey.trim();
+        const val = getVarValue(key);
+        if (val !== undefined && val !== "") {
+          return isDateField(key) ? formatDateDDMMYYYY(val) : val;
+        }
+        return full;
+      });
+    }
 
     // Format page breaks cleanly for preview
     content = content.replace(
@@ -564,7 +583,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     );
 
     return content;
-  }, [selectedTemp, customVars, selectedEmpId, selectedEmp]);
+  }, [selectedTemp, customVars, selectedEmpId, selectedEmp, customEditedHtml, selectedTempId]);
 
   const handleVarChange = (key: string, val: string) => {
     setCustomVars((prev) => ({ ...prev, [key]: val }));
