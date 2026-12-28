@@ -107,9 +107,25 @@ async def get_ready_to_post(
     limit: int = Query(200, ge=1, le=500),
 ):
     database = db.db
-    query: dict = {"is_deleted": {"$ne": True}}
+    proj_query: dict = {
+        "is_deleted": {"$ne": True},
+        "general.category": "Creative",
+        "general.status": {"$nin": ["Archived", "Inactive", "Completed", "On Hold"]},
+    }
     if project_id:
-        query["project_id"] = project_id
+        if not ObjectId.is_valid(project_id):
+            return {"total": 0, "items": []}
+        proj_query["_id"] = ObjectId(project_id)
+
+    active_projs = await database["projects"].find(proj_query).to_list(length=500)
+    projects_map: dict[str, dict] = {str(p["_id"]): p for p in active_projs}
+    if not projects_map:
+        return {"total": 0, "items": []}
+
+    query: dict = {
+        "is_deleted": {"$ne": True},
+        "project_id": {"$in": list(projects_map.keys())},
+    }
     if approval_status.strip():
         if include_published:
             query["approval_status"] = {"$in": [approval_status.strip(), "Published"]}
@@ -141,13 +157,6 @@ async def get_ready_to_post(
 
     cursor = database["content_items"].find(query).sort("schedule_date", 1).limit(limit)
     raw_items = await cursor.to_list(length=limit)
-
-    project_ids = list({str(it.get("project_id")) for it in raw_items if it.get("project_id")})
-    obj_ids = [ObjectId(pid) for pid in project_ids if ObjectId.is_valid(pid)]
-    projects_map: dict[str, dict] = {}
-    if obj_ids:
-        async for p in database["projects"].find({"_id": {"$in": obj_ids}}):
-            projects_map[str(p["_id"])] = p
 
     items = []
     for it in raw_items:
