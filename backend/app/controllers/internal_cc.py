@@ -205,6 +205,106 @@ async def get_ready_to_post(
     return {"total": len(items), "items": items}
 
 
+def _strip_html(html_str: object) -> str:
+    s = str(html_str or "")
+    if not s:
+        return ""
+    import html as _html
+    s = re.sub(r"(?i)<\s*(br|/p|/div|/li|/h[1-6]|/tr)\b[^>]*>", "\n", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = _html.unescape(s)
+    lines = [ln.strip() for ln in s.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+@internal_cc_router.get("/docs", dependencies=[Depends(verify_internal_api_key)])
+async def get_brand_docs(
+    project_id: Optional[str] = None,
+    brand: Optional[str] = None,
+    brand_name: Optional[str] = None,
+    project_name: Optional[str] = None,
+    search: Optional[str] = None,
+    category: Optional[str] = None,
+    include_archived: bool = False,
+):
+    """Returns all-time brand/project docs (knowledge base) filtered by project_id or brand/project name."""
+    database = db.db
+    inactive = ["Archived", "Inactive", "Completed", "On Hold", "Cancelled", "Closed"]
+    proj_query: dict = {"is_deleted": {"$ne": True}}
+    if not include_archived:
+        proj_query["is_archived"] = {"$ne": True}
+        proj_query["general.status"] = {"$nin": inactive}
+        proj_query["status"] = {"$nin": inactive}
+    if category and category.strip():
+        proj_query["general.category"] = category.strip()
+    if project_id:
+        if not ObjectId.is_valid(project_id):
+            return {"total": 0, "items": []}
+        proj_query["_id"] = ObjectId(project_id)
+
+    projs = await database["projects"].find(proj_query).to_list(length=500)
+    if not projs:
+        return {"total": 0, "items": []}
+
+    # Fetch linked clients so brand_name / company_name matching works cleanly
+    client_oids = [ObjectId(str(p["client_id"])) for p in projs if p.get("client_id") and ObjectId.is_valid(str(p["client_id"]))]
+    clients_map: dict[str, dict] = {}
+    if client_oids:
+        async for c in database["clients"].find({"_id": {"$in": client_oids}}):
+            clients_map[str(c["_id"])] = c
+
+    term = (brand or brand_name or project_name or search or "").strip().lower()
+    items = []
+    for p in projs:
+        pname = _project_name(p)
+        cid = str(p.get("client_id") or "")
+        cl = clients_map.get(cid) or {}
+        bname = str(cl.get("brand_name") or cl.get("company_name") or cl.get("name") or pname).strip()
+        if term:
+            haystack = " ".join([
+                pname.lower(),
+                bname.lower(),
+                str(cl.get("company_name") or "").lower(),
+                str(cl.get("name") or "").lower(),
+            ])
+            if term not in haystack:
+                continue
+
+        raw_docs = p.get("docs") if isinstance(p.get("docs"), list) else []
+        formatted_docs = []
+        combined_parts = []
+        for d in raw_docs:
+            if not isinstance(d, dict):
+                continue
+            title = str(d.get("title") or "Untitled").strip()
+            raw_html = str(d.get("content") or "")
+            plain_txt = _strip_html(raw_html)
+            formatted_docs.append({
+                "id": str(d.get("id") or ""),
+                "title": title,
+                "content": raw_html,
+                "content_text": plain_txt,
+                "updated_at": str(d.get("updated_at") or ""),
+                "updated_by": str(d.get("updated_by") or ""),
+            })
+            if plain_txt:
+                combined_parts.append(f"{title}\n{plain_txt}")
+
+        items.append({
+            "project_id": str(p["_id"]),
+            "project_name": pname,
+            "brand_name": bname,
+            "category": str((p.get("general") or {}).get("category") or ""),
+            "client_id": cid,
+            "docs_count": len(formatted_docs),
+            "docs": formatted_docs,
+            "combined_text": "\n\n".join(combined_parts),
+        })
+
+    items.sort(key=lambda x: x["project_name"].lower())
+    return {"total": len(items), "items": items}
+
+
 @internal_cc_router.post("/{content_id}/mark-published", dependencies=[Depends(verify_internal_api_key)])
 async def mark_content_published(content_id: str, body: MarkPublishedBody):
     if not ObjectId.is_valid(content_id):
