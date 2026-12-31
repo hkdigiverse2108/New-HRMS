@@ -8505,6 +8505,23 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                                 <span className="whitespace-nowrap">Bulk Add Slots</span>
                               </button>
                               <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    const res: any = await api.post(`/projects/${project.id}/content/sync-tasks`, {});
+                                    toast.success(`Synced tasks for ${res?.synced_items ?? 0} CC item(s)`);
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "Failed to sync CC tasks");
+                                  }
+                                }}
+                                title="Re-sync all Content Calendar items with Tasks"
+                                className="h-8 flex items-center gap-1.5 px-3 border border-border/60 bg-card/90 text-foreground hover:bg-muted/80 font-semibold text-xs rounded-xl transition-all shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span className="whitespace-nowrap">Sync Tasks</span>
+                              </button>
+                              <button
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setEditingCalendarItem(null);

@@ -53,6 +53,28 @@ async def update_content_settings(
     asyncio.create_task(ContentService.sync_monthly_cc_creation_tasks())
     return res
 
+@router.post("/{project_id}/content/sync-tasks")
+async def sync_project_cc_tasks(
+    project_id: str,
+    current_user: dict = Depends(get_current_employee)
+):
+    from app.services.project import ProjectService
+    from app.database.db import get_database
+    project = await ProjectService.get_project_by_id(project_id)
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    db = get_database()
+    emp_id = str(current_user.get("_id") or current_user.get("id"))
+    items = await db["content_items"].find(
+        {"project_id": str(project_id), "is_deleted": {"$ne": True}}
+    ).to_list(length=2000)
+    for it in items:
+        await ContentService._sync_tasks_for_content(str(it["_id"]), it, project, emp_id)
+    await clear_pattern(f"content:{project_id}:*")
+    await clear_pattern("projects:*")
+    await clear_pattern("tasks:*")
+    return {"status": "success", "synced_items": len(items)}
+
 @router.post("/{project_id}/content", response_model=ContentItemResponse, status_code=status.HTTP_201_CREATED)
 async def create_content_item(
     project_id: str, 
