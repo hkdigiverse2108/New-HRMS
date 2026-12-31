@@ -637,7 +637,7 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
       if (letterhead.headerImageUrl) {
         letterheadHTML = `
           <div style="width: 100%; margin: 0 0 16px 0; padding: 0; overflow: hidden; background: #ffffff;">
-            <img src="${letterhead.headerImageUrl}" style="width: 100%; height: auto; display: block;" />
+            <img src="${letterhead.headerImageUrl}" style="width: 100%; max-width: 100%; height: auto; display: block;" />
           </div>
         `;
       } else {
@@ -1017,6 +1017,25 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
       });
       await waitForImages(container);
 
+      // Lock every image's rendered pixel dimensions at 210mm scale so html2canvas never
+      // renders high-DPI letterhead banners zoomed-in or cropped at their naturalWidth.
+      container.querySelectorAll("img").forEach((img) => {
+        const parentW = img.parentElement?.clientWidth || container?.clientWidth || 794;
+        const w = img.clientWidth > 0 && img.clientWidth <= parentW ? img.clientWidth : parentW;
+        const ratio = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : 0;
+        img.style.setProperty("width", `${w}px`, "important");
+        img.style.setProperty("max-width", "100%", "important");
+        img.style.setProperty("object-fit", "contain", "important");
+        if (ratio > 0) {
+          const h = Math.round(w * ratio);
+          img.style.setProperty("height", `${h}px`, "important");
+          img.setAttribute("width", String(Math.round(w)));
+          img.setAttribute("height", String(h));
+        } else {
+          img.style.setProperty("height", "auto", "important");
+        }
+      });
+
       const html2pdfModule: any = await import("html2pdf.js");
       const html2pdf = html2pdfModule.default || html2pdfModule;
 
@@ -1134,8 +1153,13 @@ export function DocumentGenerator({ onBack, activeTabPath }: { onBack?: () => vo
     if (!letterhead.enabled) return null;
     if (letterhead.headerImageUrl) {
       return (
-        <div className="relative w-full overflow-hidden bg-white select-none shrink-0 mb-4">
-          <img src={letterhead.headerImageUrl} alt="Letterhead Header" className="w-full h-auto block" />
+        <div className="relative w-full overflow-hidden bg-white select-none shrink-0 mb-4" style={{ width: "100%", maxWidth: "100%" }}>
+          <img
+            src={letterhead.headerImageUrl}
+            alt="Letterhead Header"
+            className="w-full h-auto block"
+            style={{ width: "100%", maxWidth: "100%", height: "auto", display: "block" }}
+          />
         </div>
       );
     }
