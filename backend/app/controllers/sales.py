@@ -66,7 +66,7 @@ async def update_sales_settings(
     p = current_user.get("personal_info") or {}
     user_name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or current_user.get("name") or "User"
 
-    update_dict = settings_data.model_dump(by_alias=True, exclude_unset=True)
+    update_dict = settings_data.model_dump(by_alias=False, exclude_unset=True)
     updated = await SalesRepository.update_settings(update_dict)
 
     # Invalidate all sales caches

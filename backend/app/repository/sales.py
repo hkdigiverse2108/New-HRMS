@@ -727,6 +727,11 @@ class SalesRepository:
                 await coll.update_one({"_id": "global_sales_settings"}, {"$set": {"follow_up_types": doc["follow_up_types"], "payment_visibility": doc["payment_visibility"], "role_permissions": doc["role_permissions"]}})
             except Exception:
                 pass
+        if "source_sub_map" not in doc or not doc.get("source_sub_map"):
+            if isinstance(doc.get("sourceSubMap"), dict) and doc.get("sourceSubMap"):
+                doc["source_sub_map"] = doc["sourceSubMap"]
+            else:
+                doc["source_sub_map"] = {}
         return serialize_mongo(doc)
 
     @classmethod

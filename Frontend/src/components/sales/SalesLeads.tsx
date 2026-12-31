@@ -1,6 +1,6 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { Fragment, useMemo, useState, useEffect } from "react";
 import { usePersistentState } from "@/hooks/usePersistentState";
-import { TrendingUp, Target, Plus, Search, MoreHorizontal, Phone, Mail, Clock, Flame, X, Upload, Download, Users, ChevronDown, ChevronRight, Trash2, RefreshCw, MessageSquare } from "lucide-react";
+import { TrendingUp, Target, Plus, Search, MoreHorizontal, Phone, Mail, Clock, Flame, X, Upload, Download, Users, ChevronDown, ChevronRight, Trash2, RefreshCw, MessageSquare, Tag, Globe } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { formatCurrency, type Lead } from "./sales-data";
@@ -255,6 +255,108 @@ export function SalesLeads({
   const quickAddSubSources = useMemo(() => {
     return salesSettings?.source_sub_map?.[quickAddSource] || [];
   }, [salesSettings, quickAddSource]);
+
+  const categoryPerformanceList = useMemo(() => {
+    const isWon = (l: any) => {
+      const st = String(l.status || l.stage || "").toLowerCase();
+      return st === "client won" || st === "won" || st === "5" || st.includes("won");
+    };
+    const getRev = (l: any) =>
+      Number(l.netAmount || l.net_amount || l.dealValue || l.deal_value || l.budget || l.expectedIncome) || 0;
+    const catMap = new Map<string, { name: string; target: number; totalLeads: number; wonDeals: number; revenue: number }>();
+    (salesSettings?.categories || []).forEach((c: any) => {
+      if (c?.name) {
+        catMap.set(c.name, { name: c.name, target: Number(c.target) || 0, totalLeads: 0, wonDeals: 0, revenue: 0 });
+      }
+    });
+    leads.forEach((l: any) => {
+      const name = l.category || "Others";
+      const entry = catMap.get(name) || { name, target: 0, totalLeads: 0, wonDeals: 0, revenue: 0 };
+      entry.totalLeads += 1;
+      if (isWon(l)) {
+        entry.wonDeals += 1;
+        entry.revenue += getRev(l);
+      }
+      catMap.set(name, entry);
+    });
+    return Array.from(catMap.values()).map((c) => ({
+      ...c,
+      achievementPct: c.target > 0 ? Math.round((c.revenue / c.target) * 100) : null,
+      conversionPct: c.totalLeads > 0 ? Math.round((c.wonDeals / c.totalLeads) * 100) : 0,
+    }));
+  }, [salesSettings, leads]);
+
+  const sourcePerformanceList = useMemo(() => {
+    const isWon = (l: any) => {
+      const st = String(l.status || l.stage || "").toLowerCase();
+      return st === "client won" || st === "won" || st === "5" || st.includes("won");
+    };
+    const isLost = (l: any) => {
+      const st = String(l.status || l.stage || "").toLowerCase();
+      return st === "client lost" || st === "lost" || st === "6" || st.includes("lost");
+    };
+    const getRev = (l: any) =>
+      Number(l.netAmount || l.net_amount || l.dealValue || l.deal_value || l.budget || l.expectedIncome) || 0;
+    const subMapConfig = salesSettings?.source_sub_map || {};
+    const srcMap = new Map<
+      string,
+      {
+        name: string;
+        totalLeads: number;
+        activeHotLeads: number;
+        wonDeals: number;
+        revenue: number;
+        subs: Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>;
+      }
+    >();
+    (salesSettings?.sources || []).forEach((s: string) => {
+      if (!s) return;
+      const subs = new Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>();
+      (subMapConfig[s] || []).forEach((ss: string) => {
+        if (ss) subs.set(ss, { name: ss, totalLeads: 0, wonDeals: 0, revenue: 0 });
+      });
+      srcMap.set(s, { name: s, totalLeads: 0, activeHotLeads: 0, wonDeals: 0, revenue: 0, subs });
+    });
+    leads.forEach((l: any) => {
+      const srcName = l.source || "Others";
+      const entry = srcMap.get(srcName) || {
+        name: srcName,
+        totalLeads: 0,
+        activeHotLeads: 0,
+        wonDeals: 0,
+        revenue: 0,
+        subs: new Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>(),
+      };
+      entry.totalLeads += 1;
+      const won = isWon(l);
+      const lost = isLost(l);
+      if (won) {
+        entry.wonDeals += 1;
+        entry.revenue += getRev(l);
+      } else if (!lost) {
+        entry.activeHotLeads += 1;
+      }
+      const subName = l.subSource || l.sub_source;
+      if (subName) {
+        const subEntry = entry.subs.get(subName) || { name: subName, totalLeads: 0, wonDeals: 0, revenue: 0 };
+        subEntry.totalLeads += 1;
+        if (won) {
+          subEntry.wonDeals += 1;
+          subEntry.revenue += getRev(l);
+        }
+        entry.subs.set(subName, subEntry);
+      }
+      srcMap.set(srcName, entry);
+    });
+    return Array.from(srcMap.values()).map((s) => ({
+      ...s,
+      conversionPct: s.totalLeads > 0 ? Math.round((s.wonDeals / s.totalLeads) * 100) : 0,
+      subList: Array.from(s.subs.values()).map((sub) => ({
+        ...sub,
+        conversionPct: sub.totalLeads > 0 ? Math.round((sub.wonDeals / sub.totalLeads) * 100) : 0,
+      })),
+    }));
+  }, [salesSettings, leads]);
 
   useEffect(() => {
     setQuickAddSubCategory((prev) => (quickAddSubCategories.includes(prev) ? prev : ""));
@@ -2356,6 +2458,110 @@ export function SalesLeads({
                             </tr>
                           );
                         })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Category Targets & Source/Sub-Source Performance */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6 mt-6">
+            <Card className="border-border bg-card shadow-xs overflow-hidden">
+              <CardHeader className="border-b border-border pb-4 flex flex-row items-center gap-2">
+                <Tag className="w-4 h-4 text-emerald-600" />
+                <CardTitle className="text-sm font-bold text-foreground">
+                  Category Targets & Performance
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-muted/50 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-3 py-3 text-right">Target</th>
+                        <th className="px-3 py-3 text-right">Leads</th>
+                        <th className="px-3 py-3 text-right">Won</th>
+                        <th className="px-3 py-3 text-right">Revenue</th>
+                        <th className="px-4 py-3 text-right">Ach %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {categoryPerformanceList.map((cat) => (
+                        <tr key={cat.name} className="hover:bg-muted/30">
+                          <td className="px-4 py-3 font-bold text-foreground">{cat.name}</td>
+                          <td className="px-3 py-3 text-right text-muted-foreground">
+                            {cat.target > 0 ? formatCurrency(cat.target) : "—"}
+                          </td>
+                          <td className="px-3 py-3 text-right font-semibold">{cat.totalLeads}</td>
+                          <td className="px-3 py-3 text-right font-semibold text-emerald-600">{cat.wonDeals}</td>
+                          <td className="px-3 py-3 text-right font-bold">{formatCurrency(cat.revenue)}</td>
+                          <td className="px-4 py-3 text-right font-bold">
+                            {cat.achievementPct !== null ? `${cat.achievementPct}%` : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                      {categoryPerformanceList.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                            No categories configured yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border bg-card shadow-xs overflow-hidden">
+              <CardHeader className="border-b border-border pb-4 flex flex-row items-center gap-2">
+                <Globe className="w-4 h-4 text-blue-600" />
+                <CardTitle className="text-sm font-bold text-foreground">
+                  Lead Source & Sub-Source Performance
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-muted/50 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                        <th className="px-4 py-3">Source / Sub-Source</th>
+                        <th className="px-3 py-3 text-right">Leads</th>
+                        <th className="px-3 py-3 text-right">Won</th>
+                        <th className="px-3 py-3 text-right">Revenue</th>
+                        <th className="px-4 py-3 text-right">Conv %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {sourcePerformanceList.map((src) => (
+                        <Fragment key={src.name}>
+                          <tr className="hover:bg-muted/30">
+                            <td className="px-4 py-3 font-bold text-foreground">{src.name}</td>
+                            <td className="px-3 py-3 text-right font-semibold">{src.totalLeads}</td>
+                            <td className="px-3 py-3 text-right font-semibold text-emerald-600">{src.wonDeals}</td>
+                            <td className="px-3 py-3 text-right font-bold">{formatCurrency(src.revenue)}</td>
+                            <td className="px-4 py-3 text-right font-semibold">{src.conversionPct}%</td>
+                          </tr>
+                          {src.subList.map((sub) => (
+                            <tr key={`${src.name}::${sub.name}`} className="bg-muted/20 text-muted-foreground">
+                              <td className="px-4 py-2 pl-7 font-medium">↳ {sub.name}</td>
+                              <td className="px-3 py-2 text-right">{sub.totalLeads}</td>
+                              <td className="px-3 py-2 text-right text-emerald-600 font-medium">{sub.wonDeals}</td>
+                              <td className="px-3 py-2 text-right font-semibold">{formatCurrency(sub.revenue)}</td>
+                              <td className="px-4 py-2 text-right">{sub.conversionPct}%</td>
+                            </tr>
+                          ))}
+                        </Fragment>
+                      ))}
+                      {sourcePerformanceList.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                            No sources configured yet.
+                          </td>
+                        </tr>
                       )}
                     </tbody>
                   </table>
