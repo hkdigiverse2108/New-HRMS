@@ -87,7 +87,9 @@ export type Lead = {
   stage?: LeadStage | undefined;
   status?: string | undefined;
   category: LeadCategory | string;
+  subCategory?: string | undefined;
   source: LeadSource | string;
+  subSource?: string | undefined;
   owner?: string | undefined;
   assignedTo?: string[] | string | undefined;
   priority: "High" | "Medium" | "Low";

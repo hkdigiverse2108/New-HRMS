@@ -116,6 +116,7 @@ export function SalesLeads({
   const [activeTab, setActiveTab] = usePersistentState<string>("salesLeads.tab", "active");
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [subCategoryFilter, setSubCategoryFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "this_month" | "last_month">("all");
   const [employeeFilter, setEmployeeFilter] = useState("all");
@@ -157,7 +158,11 @@ export function SalesLeads({
   // Reset pagination when active tab or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchTerm, categoryFilter, sourceFilter, dateFilter, employeeFilter]);
+  }, [activeTab, searchTerm, categoryFilter, subCategoryFilter, sourceFilter, dateFilter, employeeFilter]);
+
+  useEffect(() => {
+    setSubCategoryFilter("all");
+  }, [categoryFilter]);
 
   // Quick Add Form with Sticky Dropdowns (Persisted in localStorage)
   const [quickAddName, setQuickAddName] = useState("");
@@ -168,6 +173,8 @@ export function SalesLeads({
   const [quickAddSource, setQuickAddSource] = useState<string>(() => {
     return (typeof window !== "undefined" && localStorage.getItem("hrms_sticky_quickadd_source")) || "Direct Call";
   });
+  const [quickAddSubCategory, setQuickAddSubCategory] = useState<string>("");
+  const [quickAddSubSource, setQuickAddSubSource] = useState<string>("");
   const [isQuickAdding, setIsQuickAdding] = useState(false);
   const phoneInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -235,6 +242,27 @@ export function SalesLeads({
     if (fromSettings.length > 0) return fromSettings;
     return DEFAULT_CATEGORIES;
   }, [salesSettings]);
+
+  const availableFilterSubCategories = useMemo(() => {
+    if (categoryFilter === "all") return [];
+    return (salesSettings?.categories || []).find((c: any) => c.name === categoryFilter)?.subCategories || [];
+  }, [salesSettings, categoryFilter]);
+
+  const quickAddSubCategories = useMemo(() => {
+    return (salesSettings?.categories || []).find((c: any) => c.name === quickAddCategory)?.subCategories || [];
+  }, [salesSettings, quickAddCategory]);
+
+  const quickAddSubSources = useMemo(() => {
+    return salesSettings?.source_sub_map?.[quickAddSource] || [];
+  }, [salesSettings, quickAddSource]);
+
+  useEffect(() => {
+    setQuickAddSubCategory((prev) => (quickAddSubCategories.includes(prev) ? prev : ""));
+  }, [quickAddCategory, quickAddSubCategories]);
+
+  useEffect(() => {
+    setQuickAddSubSource((prev) => (quickAddSubSources.includes(prev) ? prev : ""));
+  }, [quickAddSource, quickAddSubSources]);
 
   // Lead helper filters
   const isOverdueOrDue = (l: Lead) => {
@@ -365,6 +393,9 @@ export function SalesLeads({
     if (categoryFilter !== "all") {
       result = result.filter((l) => (l.category || "Others") === categoryFilter);
     }
+    if (subCategoryFilter !== "all") {
+      result = result.filter((l) => (l.subCategory || (l as any).sub_category || "") === subCategoryFilter);
+    }
     if (sourceFilter !== "all") {
       result = result.filter((l) => (l.source || "").toLowerCase() === sourceFilter.toLowerCase());
     }
@@ -493,7 +524,9 @@ export function SalesLeads({
         contact: quickAddName.trim() || companyVal,
         phone: digitsOnly,
         category: catVal,
+        subCategory: quickAddSubCategory || undefined,
         source: quickAddSource || "Direct Call",
+        subSource: quickAddSubSource || undefined,
         stage: defaultStage,
         status: defaultStage,
         priority: "Medium",
@@ -1754,6 +1787,21 @@ export function SalesLeads({
               </SelectContent>
             </Select>
           </div>
+          {quickAddSubCategories.length > 0 && (
+            <div className="col-span-1 w-full lg:w-[150px]">
+              <Select value={quickAddSubCategory || "__none__"} onValueChange={(v) => setQuickAddSubCategory(v === "__none__" ? "" : v)}>
+                <SelectTrigger className="h-11 sm:h-9 text-xs font-medium bg-muted/40 border-border">
+                  <SelectValue placeholder="Sub-Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No Sub-Category</SelectItem>
+                  {quickAddSubCategories.map((sc) => (
+                    <SelectItem key={sc} value={sc}>{sc}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="col-span-1 w-full lg:w-[150px]">
             <Select value={quickAddSource} onValueChange={setQuickAddSource}>
               <SelectTrigger className="h-11 sm:h-9 text-xs font-semibold bg-muted/40 border-border">
@@ -1768,6 +1816,21 @@ export function SalesLeads({
               </SelectContent>
             </Select>
           </div>
+          {quickAddSubSources.length > 0 && (
+            <div className="col-span-1 w-full lg:w-[150px]">
+              <Select value={quickAddSubSource || "__none__"} onValueChange={(v) => setQuickAddSubSource(v === "__none__" ? "" : v)}>
+                <SelectTrigger className="h-11 sm:h-9 text-xs font-medium bg-muted/40 border-border">
+                  <SelectValue placeholder="Sub-Source" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No Sub-Source</SelectItem>
+                  {quickAddSubSources.map((ss) => (
+                    <SelectItem key={ss} value={ss}>{ss}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <Button
             type="submit"
             disabled={isQuickAdding || !quickAddPhone.trim()}
@@ -1900,6 +1963,22 @@ export function SalesLeads({
                 </SelectContent>
               </Select>
 
+              {categoryFilter !== "all" && availableFilterSubCategories.length > 0 && (
+                <Select value={subCategoryFilter} onValueChange={setSubCategoryFilter}>
+                  <SelectTrigger className="w-full sm:w-[140px] min-h-[44px] sm:min-h-0 sm:h-9 text-xs font-semibold border-border">
+                    <SelectValue placeholder="Sub-Category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sub-Categories</SelectItem>
+                    {availableFilterSubCategories.map((sc) => (
+                      <SelectItem key={sc} value={sc}>
+                        {sc}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+
               <Select value={sourceFilter} onValueChange={setSourceFilter}>
                 <SelectTrigger className="w-full sm:w-[125px] min-h-[44px] sm:min-h-0 sm:h-9 text-xs font-semibold border-border">
                   <SelectValue placeholder="Source" />
@@ -1926,7 +2005,7 @@ export function SalesLeads({
                 </SelectContent>
               </Select>
 
-              {(dateFilter !== "all" || sourceFilter !== "all" || categoryFilter !== "all" || employeeFilter !== "all" || searchTerm) && (
+              {(dateFilter !== "all" || sourceFilter !== "all" || categoryFilter !== "all" || subCategoryFilter !== "all" || employeeFilter !== "all" || searchTerm) && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -1935,6 +2014,7 @@ export function SalesLeads({
                     setDateFilter("all");
                     setSourceFilter("all");
                     setCategoryFilter("all");
+                    setSubCategoryFilter("all");
                     setEmployeeFilter("all");
                     setSearchTerm("");
                   }}

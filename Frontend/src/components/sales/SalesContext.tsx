@@ -46,8 +46,9 @@ export type SalesSummary = {
 export type SalesSettings = {
   id?: string;
   stages: { name: string; index: number; is_default?: boolean; color?: string }[];
-  categories: { name: string; iconName?: string; color?: string }[];
+  categories: { name: string; iconName?: string; color?: string; subCategories?: string[]; target?: number }[];
   sources: string[];
+  source_sub_map?: Record<string, string[]>;
   assignment_rules: { name: string; active: boolean }[];
   eligible_owners: string[];
   notifications: { title: string; subtitle?: string; active: boolean }[];

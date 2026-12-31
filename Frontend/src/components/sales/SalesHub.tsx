@@ -41,7 +41,7 @@ const SALES_TABS = [
   { id: "leads", label: "Leads", icon: Users, urls: ["/work/sales/leads"] },
   { id: "tasks", label: "Tasks & Follow-ups", icon: ClipboardList, urls: ["/work/sales/tasks"] },
   { id: "analytics", label: "Analytics", icon: BarChart3, urls: ["/work/sales/analytics"] },
-  { id: "team", label: "Team Performance", icon: Trophy, urls: ["/work/sales/team"] },
+  { id: "team", label: "Performance", icon: Trophy, urls: ["/work/sales/team"] },
   { id: "reports", label: "Reports", icon: FileText, urls: ["/work/sales/reports"] },
   { id: "settings", label: "Settings", icon: SlidersHorizontal, urls: ["/work/sales/settings"] },
 ] as const;

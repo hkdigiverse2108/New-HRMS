@@ -24,6 +24,21 @@ export function QuickActionModals({ activeAction, onClose }: { activeAction: str
   const [leadCategory, setLeadCategory] = useState(() => {
     return (typeof window !== "undefined" && localStorage.getItem("hrms_sticky_lead_category")) || "Others";
   });
+  const [leadSubCategory, setLeadSubCategory] = useState("");
+  const [leadSubSource, setLeadSubSource] = useState("");
+
+  const availableSubCategories =
+    salesSettings?.categories?.find((c) => c.name === leadCategory)?.subCategories || [];
+  const availableSubSources =
+    salesSettings?.source_sub_map?.[leadSource] || [];
+
+  useEffect(() => {
+    setLeadSubCategory((prev) => (availableSubCategories.includes(prev) ? prev : ""));
+  }, [leadCategory, salesSettings]);
+
+  useEffect(() => {
+    setLeadSubSource((prev) => (availableSubSources.includes(prev) ? prev : ""));
+  }, [leadSource, salesSettings]);
 
   // Keep sticky values synced to localStorage
   useEffect(() => {
@@ -77,7 +92,9 @@ export function QuickActionModals({ activeAction, onClose }: { activeAction: str
       company: companyVal,
       phone: digitsOnly,
       source: leadSource,
+      subSource: leadSubSource || undefined,
       category: leadCategory,
+      subCategory: leadSubCategory || undefined,
       stage: defaultStage,
       status: defaultStage,
       priority: "Medium",
@@ -279,6 +296,19 @@ export function QuickActionModals({ activeAction, onClose }: { activeAction: str
                         ))}
                       </SelectContent>
                     </Select>
+                    {availableSubSources.length > 0 && (
+                      <Select value={leadSubSource || "__none__"} onValueChange={(v) => setLeadSubSource(v === "__none__" ? "" : v)}>
+                        <SelectTrigger className="text-xs font-medium mt-1">
+                          <SelectValue placeholder="Sub-Source (Optional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">No Sub-Source</SelectItem>
+                          {availableSubSources.map((ss) => (
+                            <SelectItem key={ss} value={ss}>{ss}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
 
                   <div className="grid gap-2">
@@ -302,6 +332,19 @@ export function QuickActionModals({ activeAction, onClose }: { activeAction: str
                         ))}
                       </SelectContent>
                     </Select>
+                    {availableSubCategories.length > 0 && (
+                      <Select value={leadSubCategory || "__none__"} onValueChange={(v) => setLeadSubCategory(v === "__none__" ? "" : v)}>
+                        <SelectTrigger className="text-xs font-medium mt-1">
+                          <SelectValue placeholder="Sub-Category (Optional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">No Sub-Category</SelectItem>
+                          {availableSubCategories.map((sc) => (
+                            <SelectItem key={sc} value={sc}>{sc}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
                 </div>
               </>

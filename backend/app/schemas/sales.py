@@ -13,6 +13,10 @@ class FollowUp(BaseModel):
     nextFollowUpDate: Optional[str] = None
     next_follow_up_time: Optional[str] = None
     nextFollowUpTime: Optional[str] = None
+    category: Optional[str] = None
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
+    invoice_approval_status: Optional[str] = Field(default=None, alias="invoiceApprovalStatus")
 
     class Config:
         populate_by_name = True
@@ -45,7 +49,13 @@ class LeadBase(BaseModel):
     nextFollowUpDate: Optional[str] = None
     next_follow_up_time: Optional[str] = None
     nextFollowUpTime: Optional[str] = None
+    category: Optional[str] = None
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
+    invoice_approval_status: Optional[str] = Field(default=None, alias="invoiceApprovalStatus")
     category: Optional[str] = "General"
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
     city: Optional[str] = None
     created_by: Optional[str] = None
     created_by_user_name: Optional[str] = None
@@ -98,6 +108,10 @@ class LeadUpdate(BaseModel):
     nextFollowUpDate: Optional[str] = None
     next_follow_up_time: Optional[str] = None
     nextFollowUpTime: Optional[str] = None
+    category: Optional[str] = None
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
+    invoice_approval_status: Optional[str] = Field(default=None, alias="invoiceApprovalStatus")
     category: Optional[str] = None
     city: Optional[str] = None
     reason: Optional[str] = None
@@ -187,6 +201,7 @@ class SalesSettingsUpdate(BaseModel):
     stages: Optional[List[PipelineStageItem]] = None
     categories: Optional[List[Dict[str, Any]]] = None
     sources: Optional[List[str]] = None
+    source_sub_map: Optional[Dict[str, List[str]]] = Field(default=None, alias="sourceSubMap")
     assignment_rules: Optional[List[Dict[str, Any]]] = Field(default=None, alias="assignmentRules")
     eligible_owners: Optional[List[str]] = Field(default=None, alias="eligibleOwners")
     notifications: Optional[List[Dict[str, Any]]] = None
@@ -202,6 +217,7 @@ class SalesSettingsOut(BaseModel):
     stages: List[Dict[str, Any]] = []
     categories: List[Dict[str, Any]] = []
     sources: List[str] = []
+    source_sub_map: Dict[str, List[str]] = {}
     assignment_rules: List[Dict[str, Any]] = []
     eligible_owners: List[str] = []
     notifications: List[Dict[str, Any]] = []

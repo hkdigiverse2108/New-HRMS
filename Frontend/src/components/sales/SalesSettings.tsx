@@ -320,10 +320,20 @@ export function SalesSettings() {
   }, [salesSettings?.payment_visibility]);
 
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryTarget, setNewCategoryTarget] = useState("");
+  const [newSubCatInputs, setNewSubCatInputs] = useState<Record<number, string>>({});
+  const [sourceSubMap, setSourceSubMap] = useState<Record<string, string[]>>(() => salesSettings?.source_sub_map || {});
+  const [newSubSourceInputs, setNewSubSourceInputs] = useState<Record<string, string>>({});
   const [newSourceName, setNewSourceName] = useState("");
   const [newStageName, setNewStageName] = useState("");
   const [newCategoryIconIdx, setNewCategoryIconIdx] = useState(0);
   const [isIconPickerOpen, setIsIconPickerOpen] = useState(false);
+
+  useEffect(() => {
+    if (salesSettings?.source_sub_map) {
+      setSourceSubMap(salesSettings.source_sub_map);
+    }
+  }, [salesSettings?.source_sub_map]);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{
     isOpen: boolean;
@@ -338,6 +348,7 @@ export function SalesSettings() {
   // Edit States
   const [editingCategoryIdx, setEditingCategoryIdx] = useState<number | null>(null);
   const [editCategoryName, setEditCategoryName] = useState("");
+  const [editCategoryTarget, setEditCategoryTarget] = useState("");
   const [editCategoryIconIdx, setEditCategoryIconIdx] = useState(0);
   const [isEditIconPickerOpen, setIsEditIconPickerOpen] = useState(false);
 
@@ -383,17 +394,73 @@ export function SalesSettings() {
     const selectedIcon = AVAILABLE_ICONS[newCategoryIconIdx];
     if (!selectedIcon) return;
     const randomColor = COLORS[Math.floor(Math.random() * COLORS.length)] || "bg-muted/500";
+    const parsedTarget = parseFloat(newCategoryTarget) || 0;
     const updated = [{
       name: newCategoryName.trim(),
       icon: selectedIcon.icon,
       color: randomColor,
-      iconName: selectedIcon.name
+      iconName: selectedIcon.name,
+      subCategories: [],
+      ...(parsedTarget > 0 ? { target: parsedTarget } : {}),
     }, ...categories];
     setCategories(updated);
     await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
     setNewCategoryName("");
+    setNewCategoryTarget("");
     setNewCategoryIconIdx(0);
     toast.success("Category added successfully");
+  };
+
+  const handleAddSubCategory = async (catIdx: number) => {
+    const subName = (newSubCatInputs[catIdx] || "").trim();
+    if (!subName) return;
+    const updated = [...categories];
+    const targetCat = updated[catIdx];
+    if (!targetCat) return;
+    const existing: string[] = Array.isArray(targetCat.subCategories) ? targetCat.subCategories : [];
+    if (existing.some((s) => s.toLowerCase() === subName.toLowerCase())) {
+      toast.error("Sub-category already exists");
+      return;
+    }
+    updated[catIdx] = { ...targetCat, subCategories: [...existing, subName] };
+    setCategories(updated);
+    setNewSubCatInputs((prev) => ({ ...prev, [catIdx]: "" }));
+    await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
+    toast.success(`Added sub-category "${subName}"`);
+  };
+
+  const handleRemoveSubCategory = async (catIdx: number, subName: string) => {
+    const updated = [...categories];
+    const targetCat = updated[catIdx];
+    if (!targetCat) return;
+    const existing: string[] = Array.isArray(targetCat.subCategories) ? targetCat.subCategories : [];
+    updated[catIdx] = { ...targetCat, subCategories: existing.filter((s) => s !== subName) };
+    setCategories(updated);
+    await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
+    toast.success(`Removed sub-category "${subName}"`);
+  };
+
+  const handleAddSubSource = async (srcName: string) => {
+    const sub = (newSubSourceInputs[srcName] || "").trim();
+    if (!sub) return;
+    const existing = sourceSubMap[srcName] || [];
+    if (existing.some((s) => s.toLowerCase() === sub.toLowerCase())) {
+      toast.error("Sub-source already exists");
+      return;
+    }
+    const nextMap = { ...sourceSubMap, [srcName]: [...existing, sub] };
+    setSourceSubMap(nextMap);
+    setNewSubSourceInputs((prev) => ({ ...prev, [srcName]: "" }));
+    await updateSalesSettings({ source_sub_map: nextMap } as any);
+    toast.success(`Added sub-source "${sub}" under ${srcName}`);
+  };
+
+  const handleRemoveSubSource = async (srcName: string, sub: string) => {
+    const existing = sourceSubMap[srcName] || [];
+    const nextMap = { ...sourceSubMap, [srcName]: existing.filter((s) => s !== sub) };
+    setSourceSubMap(nextMap);
+    await updateSalesSettings({ source_sub_map: nextMap } as any);
+    toast.success(`Removed sub-source "${sub}"`);
   };
 
   const confirmDeleteCategory = (idx: number, name: string) => {
@@ -482,6 +549,7 @@ export function SalesSettings() {
     if (!cat) return;
     setEditingCategoryIdx(idx);
     setEditCategoryName(cat.name);
+    setEditCategoryTarget(cat.target ? String(cat.target) : "");
     const iconIdx = AVAILABLE_ICONS.findIndex(i => i.name === cat.iconName);
     setEditCategoryIconIdx(iconIdx !== -1 ? iconIdx : 0);
   };
@@ -493,6 +561,7 @@ export function SalesSettings() {
     }
     const oldName = categories[editingCategoryIdx]?.name;
     const newName = editCategoryName.trim();
+    const parsedTarget = parseFloat(editCategoryTarget) || 0;
     const updated = [...categories];
     const iconObj = AVAILABLE_ICONS[editCategoryIconIdx];
     if (!iconObj || !updated[editingCategoryIdx]) return;
@@ -500,7 +569,8 @@ export function SalesSettings() {
       ...updated[editingCategoryIdx],
       name: newName,
       iconName: iconObj.name,
-      icon: iconObj.icon
+      icon: iconObj.icon,
+      target: parsedTarget > 0 ? parsedTarget : 0,
     };
     setCategories(updated);
     await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
@@ -824,7 +894,16 @@ export function SalesSettings() {
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleAddCategory()}
-                  className="w-full sm:w-80 rounded-full border border-border bg-white px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  className="w-full sm:w-64 rounded-full border border-border bg-white px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Monthly Target ₹ (optional)"
+                  value={newCategoryTarget}
+                  onChange={(e) => setNewCategoryTarget(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAddCategory()}
+                  className="w-full sm:w-52 rounded-full border border-border bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
                 />
               </div>
               <button
@@ -837,7 +916,7 @@ export function SalesSettings() {
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {categories.map((cat: any, i: number) => (
-                <div key={i} className="flex items-center justify-between rounded-2xl border border-border bg-white p-4 transition-shadow hover:shadow-sm">
+                <div key={i} className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-white p-4 transition-shadow hover:shadow-sm">
                   {editingCategoryIdx === i ? (
                     <div className="flex flex-col gap-2 w-full relative">
                       <div className="flex items-center gap-2">
@@ -859,6 +938,15 @@ export function SalesSettings() {
                           autoFocus
                         />
                       </div>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Category Target ₹ (optional)"
+                        value={editCategoryTarget}
+                        onChange={(e) => setEditCategoryTarget(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && saveEditCategory()}
+                        className="w-full rounded-md border border-border px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      />
 
                       {isEditIconPickerOpen && (
                         <div className="absolute top-12 left-0 z-20 w-64 rounded-2xl border border-border bg-white p-3 shadow-xl grid grid-cols-4 gap-2 animate-in fade-in zoom-in-95">
@@ -883,28 +971,70 @@ export function SalesSettings() {
                         </div>
                       )}
 
-                      <div className="px-6 md:px-8 py-4 md:py-6 bg-muted/30 border-t border-border/50 flex justify-end gap-3 mt-auto shrink-0">
+                      <div className="px-2 py-2 bg-muted/30 border-t border-border/50 flex justify-end gap-3 mt-auto shrink-0">
                         <button onClick={saveEditCategory} className="text-emerald-600 hover:text-emerald-700 font-medium text-sm">Save</button>
                         <button onClick={() => { setEditingCategoryIdx(null); setIsEditIconPickerOpen(false); }} className="text-muted-foreground hover:text-foreground font-medium text-sm">Cancel</button>
                       </div>
                     </div>
                   ) : (
                     <>
-                      <div className="flex items-center gap-4">
-                        <div className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-white", cat.color)}>
-                          {(() => {
-                            const IconComponent = getIconComponent(cat.iconName);
-                            return <IconComponent className="h-5 w-5" />;
-                          })()}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-white", cat.color)}>
+                            {(() => {
+                              const IconComponent = getIconComponent(cat.iconName);
+                              return <IconComponent className="h-5 w-5" />;
+                            })()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-sm truncate">{cat.name}</p>
+                            {Number(cat.target || 0) > 0 ? (
+                              <p className="text-[11px] font-bold text-emerald-600">Target: ₹{Number(cat.target).toLocaleString("en-IN")}</p>
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground">No target set</p>
+                            )}
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-bold text-sm">{cat.name}</p>
-                          <p className="text-[11px] text-muted-foreground">Icon: {cat.iconName}</p>
+                        <div className="flex items-center gap-2.5 text-muted-foreground shrink-0">
+                          <button onClick={() => startEditCategory(i)} className="hover:text-foreground"><Pencil className="h-4 w-4" /></button>
+                          <button onClick={() => confirmDeleteCategory(i, cat.name)} className="hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 text-muted-foreground">
-                        <button onClick={() => startEditCategory(i)} className="hover:text-foreground"><Pencil className="h-4 w-4" /></button>
-                        <button onClick={() => confirmDeleteCategory(i, cat.name)} className="hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+
+                      {/* Sub-Categories */}
+                      <div className="pt-2 border-t border-border/40 space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {(Array.isArray(cat.subCategories) ? cat.subCategories : []).map((sub: string) => (
+                            <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-[11px] font-semibold text-foreground">
+                              {sub}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSubCategory(i, sub)}
+                                className="text-muted-foreground hover:text-rose-600 cursor-pointer"
+                                title="Remove sub-category"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="+ Add sub-category..."
+                            value={newSubCatInputs[i] || ""}
+                            onChange={(e) => setNewSubCatInputs((prev) => ({ ...prev, [i]: e.target.value }))}
+                            onKeyDown={(e) => e.key === "Enter" && handleAddSubCategory(i)}
+                            className="flex-1 px-2.5 py-1 rounded-lg border border-border/70 bg-muted/20 text-xs outline-none focus:ring-1 focus:ring-primary"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddSubCategory(i)}
+                            className="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold cursor-pointer"
+                          >
+                            Add
+                          </button>
+                        </div>
                       </div>
                     </>
                   )}
@@ -934,28 +1064,65 @@ export function SalesSettings() {
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {sources.map((source: any, i: number) => (
-                <div key={i} className="flex items-center gap-2 rounded-full border border-border bg-white px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/50">
-                  {editingSourceIdx === i ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        value={editSourceName}
-                        onChange={(e) => setEditSourceName(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && saveEditSource()}
-                        className="w-24 rounded-md border border-border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30 bg-transparent"
-                        autoFocus
-                      />
-                      <button onClick={saveEditSource} className="text-emerald-600 hover:text-emerald-700"><Check className="h-3.5 w-3.5" /></button>
-                      <button onClick={() => setEditingSourceIdx(null)} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
+                <div key={i} className="flex flex-col justify-between gap-2.5 rounded-2xl border border-border bg-white p-4 transition-colors hover:bg-muted/20">
+                  <div className="flex items-center justify-between gap-2">
+                    {editingSourceIdx === i ? (
+                      <div className="flex items-center gap-2 w-full">
+                        <input
+                          value={editSourceName}
+                          onChange={(e) => setEditSourceName(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && saveEditSource()}
+                          className="flex-1 rounded-md border border-border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30 bg-transparent"
+                          autoFocus
+                        />
+                        <button onClick={saveEditSource} className="text-emerald-600 hover:text-emerald-700"><Check className="h-3.5 w-3.5" /></button>
+                        <button onClick={() => setEditingSourceIdx(null)} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-bold text-sm">{source}</span>
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => startEditSource(i)} className="text-muted-foreground hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+                          <button onClick={() => confirmDeleteSource(i, source)} className="text-rose-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-border/40 space-y-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(sourceSubMap[source] || []).map((sub) => (
+                        <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-[11px] font-semibold">
+                          {sub}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSubSource(source, sub)}
+                            className="text-muted-foreground hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
                     </div>
-                  ) : (
-                    <>
-                      {source}
-                      <button onClick={() => startEditSource(i)} className="ml-1 text-muted-foreground hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                      <button onClick={() => confirmDeleteSource(i, source)} className="text-rose-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
-                    </>
-                  )}
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="+ Add sub-source..."
+                        value={newSubSourceInputs[source] || ""}
+                        onChange={(e) => setNewSubSourceInputs((prev) => ({ ...prev, [source]: e.target.value }))}
+                        onKeyDown={(e) => e.key === "Enter" && handleAddSubSource(source)}
+                        className="flex-1 px-2.5 py-1 rounded-lg border border-border/70 bg-muted/20 text-xs outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAddSubSource(source)}
+                        className="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
