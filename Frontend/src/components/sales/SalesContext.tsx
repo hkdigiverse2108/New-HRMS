@@ -64,7 +64,7 @@ type SalesContextType = {
   setStages: React.Dispatch<React.SetStateAction<string[]>>;
   salesSettings: SalesSettings | null;
   fetchSettings: () => Promise<void>;
-  updateSalesSettings: (updates: Partial<SalesSettings>) => Promise<boolean>;
+  updateSalesSettings: (updates: Partial<SalesSettings>, options?: { silent?: boolean }) => Promise<boolean>;
   summary: SalesSummary | null;
   fetchSummary: () => Promise<void>;
   tasks: SalesTask[];
@@ -145,7 +145,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const updateSalesSettings = async (updates: Partial<SalesSettings>): Promise<boolean> => {
+  const updateSalesSettings = async (updates: Partial<SalesSettings>, options?: { silent?: boolean }): Promise<boolean> => {
     try {
       const updated = await api.put<SalesSettings>("/sales/settings", updates, { showErrorToast: true });
       if (updated) {
@@ -156,7 +156,9 @@ export function SalesProvider({ children }: { children: ReactNode }) {
             .map((s) => s.name);
           setStages(stageNames);
         }
-        toast.success("Sales settings updated successfully");
+        if (!options?.silent) {
+          toast.success("Sales settings updated successfully");
+        }
         return true;
       }
     } catch (err: any) {

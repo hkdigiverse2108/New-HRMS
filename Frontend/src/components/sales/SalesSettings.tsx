@@ -249,7 +249,7 @@ export function SalesSettings() {
     return logs.length > 0 ? logs.slice(0, 8) : AUDIT_LOG;
   }, [leads]);
 
-  const persistStages = async (stageNames: string[]) => {
+  const persistStages = async (stageNames: string[], silent = false) => {
     const payload = stageNames.map((name, idx) => ({
       name,
       index: idx,
@@ -257,7 +257,7 @@ export function SalesSettings() {
       color: salesSettings?.stages?.[idx]?.color || "bg-primary",
     }));
     setStages(stageNames);
-    await updateSalesSettings({ stages: payload } as any);
+    await updateSalesSettings({ stages: payload } as any, { silent });
   };
 
   const moveStage = async (index: number, direction: 'up' | 'down') => {
@@ -269,7 +269,7 @@ export function SalesSettings() {
     if (temp !== undefined && nextVal !== undefined) {
       updated[index] = nextVal;
       updated[nextIndex] = temp;
-      await persistStages(updated);
+      await persistStages(updated, true);
       toast.success("Pipeline stages reordered!");
     }
   };
@@ -322,8 +322,10 @@ export function SalesSettings() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryTarget, setNewCategoryTarget] = useState("");
   const [newSubCatInputs, setNewSubCatInputs] = useState<Record<number, string>>({});
+  const [editingSubCat, setEditingSubCat] = useState<{ catIdx: number; oldName: string; value: string } | null>(null);
   const [sourceSubMap, setSourceSubMap] = useState<Record<string, string[]>>(() => salesSettings?.source_sub_map || {});
   const [newSubSourceInputs, setNewSubSourceInputs] = useState<Record<string, string>>({});
+  const [editingSubSource, setEditingSubSource] = useState<{ source: string; oldName: string; value: string } | null>(null);
   const [newSourceName, setNewSourceName] = useState("");
   const [newStageName, setNewStageName] = useState("");
   const [newCategoryIconIdx, setNewCategoryIconIdx] = useState(0);
@@ -337,9 +339,10 @@ export function SalesSettings() {
 
   const [deleteConfirm, setDeleteConfirm] = useState<{
     isOpen: boolean;
-    type: "category" | "source" | "stage" | null;
+    type: "category" | "sub_category" | "source" | "sub_source" | "stage" | null;
     index: number;
     name: string;
+    parentName?: string;
   }>({ isOpen: false, type: null, index: -1, name: "" });
 
   const [editRoleIdx, setEditRoleIdx] = useState<number | null>(null);
@@ -373,7 +376,7 @@ export function SalesSettings() {
       if (role) {
         role.perms = [...tempPerms];
         setPermissions(updated);
-        await updateSalesSettings({ role_permissions: updated } as any);
+        await updateSalesSettings({ role_permissions: updated } as any, { silent: true });
         toast.success(`${role.role} permissions updated`);
       }
     }
@@ -404,16 +407,19 @@ export function SalesSettings() {
       ...(parsedTarget > 0 ? { target: parsedTarget } : {}),
     }, ...categories];
     setCategories(updated);
-    await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
-    setNewCategoryName("");
-    setNewCategoryTarget("");
-    setNewCategoryIconIdx(0);
-    toast.success("Category added successfully");
+    const ok = await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any, { silent: true });
+    if (ok) {
+      setNewCategoryName("");
+      setNewCategoryTarget("");
+      setNewCategoryIconIdx(0);
+      toast.success("Category added successfully");
+    }
   };
 
   const handleAddSubCategory = async (catIdx: number) => {
     const subName = (newSubCatInputs[catIdx] || "").trim();
     if (!subName) return;
+    const prevCategories = [...categories];
     const updated = [...categories];
     const targetCat = updated[catIdx];
     if (!targetCat) return;
@@ -425,24 +431,66 @@ export function SalesSettings() {
     updated[catIdx] = { ...targetCat, subCategories: [...existing, subName] };
     setCategories(updated);
     setNewSubCatInputs((prev) => ({ ...prev, [catIdx]: "" }));
-    await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
-    toast.success(`Added sub-category "${subName}"`);
+    const ok = await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any, { silent: true });
+    if (ok) {
+      toast.success(`Added sub-category "${subName}"`);
+    } else {
+      setCategories(prevCategories);
+    }
+  };
+
+  const handleSaveEditSubCategory = async () => {
+    if (!editingSubCat) return;
+    const newName = editingSubCat.value.trim();
+    if (!newName) {
+      toast.error("Sub-category name cannot be empty");
+      return;
+    }
+    const { catIdx, oldName } = editingSubCat;
+    if (newName === oldName) {
+      setEditingSubCat(null);
+      return;
+    }
+    const prevCategories = [...categories];
+    const updated = [...categories];
+    const targetCat = updated[catIdx];
+    if (!targetCat) return;
+    const existing: string[] = Array.isArray(targetCat.subCategories) ? targetCat.subCategories : [];
+    if (existing.some((s) => s.toLowerCase() === newName.toLowerCase() && s !== oldName)) {
+      toast.error("Sub-category already exists");
+      return;
+    }
+    updated[catIdx] = { ...targetCat, subCategories: existing.map((s) => (s === oldName ? newName : s)) };
+    setCategories(updated);
+    setEditingSubCat(null);
+    const ok = await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any, { silent: true });
+    if (ok) {
+      toast.success(`Updated sub-category to "${newName}"`);
+    } else {
+      setCategories(prevCategories);
+    }
   };
 
   const handleRemoveSubCategory = async (catIdx: number, subName: string) => {
+    const prevCategories = [...categories];
     const updated = [...categories];
     const targetCat = updated[catIdx];
     if (!targetCat) return;
     const existing: string[] = Array.isArray(targetCat.subCategories) ? targetCat.subCategories : [];
     updated[catIdx] = { ...targetCat, subCategories: existing.filter((s) => s !== subName) };
     setCategories(updated);
-    await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
-    toast.success(`Removed sub-category "${subName}"`);
+    const ok = await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any, { silent: true });
+    if (ok) {
+      toast.success(`Removed sub-category "${subName}"`);
+    } else {
+      setCategories(prevCategories);
+    }
   };
 
   const handleAddSubSource = async (srcName: string) => {
     const sub = (newSubSourceInputs[srcName] || "").trim();
     if (!sub) return;
+    const prevMap = { ...sourceSubMap };
     const existing = sourceSubMap[srcName] || [];
     if (existing.some((s) => s.toLowerCase() === sub.toLowerCase())) {
       toast.error("Sub-source already exists");
@@ -451,16 +499,54 @@ export function SalesSettings() {
     const nextMap = { ...sourceSubMap, [srcName]: [...existing, sub] };
     setSourceSubMap(nextMap);
     setNewSubSourceInputs((prev) => ({ ...prev, [srcName]: "" }));
-    await updateSalesSettings({ source_sub_map: nextMap } as any);
-    toast.success(`Added sub-source "${sub}" under ${srcName}`);
+    const ok = await updateSalesSettings({ source_sub_map: nextMap } as any, { silent: true });
+    if (ok) {
+      toast.success(`Added sub-source "${sub}" under ${srcName}`);
+    } else {
+      setSourceSubMap(prevMap);
+    }
+  };
+
+  const handleSaveEditSubSource = async () => {
+    if (!editingSubSource) return;
+    const newName = editingSubSource.value.trim();
+    if (!newName) {
+      toast.error("Sub-source name cannot be empty");
+      return;
+    }
+    const { source, oldName } = editingSubSource;
+    if (newName === oldName) {
+      setEditingSubSource(null);
+      return;
+    }
+    const prevMap = { ...sourceSubMap };
+    const existing = sourceSubMap[source] || [];
+    if (existing.some((s) => s.toLowerCase() === newName.toLowerCase() && s !== oldName)) {
+      toast.error("Sub-source already exists");
+      return;
+    }
+    const nextMap = { ...sourceSubMap, [source]: existing.map((s) => (s === oldName ? newName : s)) };
+    setSourceSubMap(nextMap);
+    setEditingSubSource(null);
+    const ok = await updateSalesSettings({ source_sub_map: nextMap } as any, { silent: true });
+    if (ok) {
+      toast.success(`Updated sub-source to "${newName}"`);
+    } else {
+      setSourceSubMap(prevMap);
+    }
   };
 
   const handleRemoveSubSource = async (srcName: string, sub: string) => {
+    const prevMap = { ...sourceSubMap };
     const existing = sourceSubMap[srcName] || [];
     const nextMap = { ...sourceSubMap, [srcName]: existing.filter((s) => s !== sub) };
     setSourceSubMap(nextMap);
-    await updateSalesSettings({ source_sub_map: nextMap } as any);
-    toast.success(`Removed sub-source "${sub}"`);
+    const ok = await updateSalesSettings({ source_sub_map: nextMap } as any, { silent: true });
+    if (ok) {
+      toast.success(`Removed sub-source "${sub}"`);
+    } else {
+      setSourceSubMap(prevMap);
+    }
   };
 
   const confirmDeleteCategory = (idx: number, name: string) => {
@@ -474,7 +560,7 @@ export function SalesSettings() {
     }
     const updated = [newSourceName.trim(), ...sources];
     setSources(updated);
-    await updateSalesSettings({ sources: updated } as any);
+    await updateSalesSettings({ sources: updated } as any, { silent: true });
     setNewSourceName("");
     toast.success("Lead source added");
   };
@@ -488,7 +574,7 @@ export function SalesSettings() {
       toast.error("Please enter a stage name first");
       return;
     }
-    await persistStages([...stages, newStageName.trim()]);
+    await persistStages([...stages, newStageName.trim()], true);
     setNewStageName("");
     toast.success("Pipeline stage added");
   };
@@ -505,7 +591,7 @@ export function SalesSettings() {
       }
       const updated = categories.filter((_: any, i: number) => i !== deleteConfirm.index);
       setCategories(updated);
-      await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any);
+      await updateSalesSettings({ categories: updated.map(({ icon, ...rest }: any) => rest) } as any, { silent: true });
       try {
         await api.post("/sales/settings/reassign-category", { deleted_name: deleteConfirm.name, default_name: "Others" }, { showErrorToast: false });
         await fetchLeads();
@@ -519,7 +605,7 @@ export function SalesSettings() {
       }
       const updated = sources.filter((_: any, i: number) => i !== deleteConfirm.index);
       setSources(updated);
-      await updateSalesSettings({ sources: updated } as any);
+      await updateSalesSettings({ sources: updated } as any, { silent: true });
       try {
         await api.post("/sales/settings/rename-source", { old_name: deleteConfirm.name, new_name: "Others" }, { showErrorToast: false });
         await fetchLeads();
@@ -532,13 +618,17 @@ export function SalesSettings() {
         moveToRecycleBin('Pipeline Stage', item, item, 'hrms_sales_stages');
       }
       const remaining = stages.filter((_: any, i: number) => i !== deleteConfirm.index);
-      await persistStages(remaining);
+      await persistStages(remaining, true);
       try {
         await api.post("/sales/settings/rename-stage", { old_name: deleteConfirm.name, new_name: remaining[0] || "New Lead" }, { showErrorToast: false });
         await fetchLeads();
         await fetchSummary();
       } catch { /* ignore */ }
       toast.success(`Pipeline stage deleted`);
+    } else if (deleteConfirm.type === "sub_category") {
+      await handleRemoveSubCategory(deleteConfirm.index, deleteConfirm.name);
+    } else if (deleteConfirm.type === "sub_source" && deleteConfirm.parentName) {
+      await handleRemoveSubSource(deleteConfirm.parentName, deleteConfirm.name);
     }
     setDeleteConfirm({ isOpen: false, type: null, index: -1, name: "" });
   };
@@ -1005,17 +1095,47 @@ export function SalesSettings() {
                       <div className="pt-2 border-t border-border/40 space-y-2">
                         <div className="flex flex-wrap gap-1.5">
                           {(Array.isArray(cat.subCategories) ? cat.subCategories : []).map((sub: string) => (
-                            <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-[11px] font-semibold text-foreground">
-                              {sub}
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveSubCategory(i, sub)}
-                                className="text-muted-foreground hover:text-rose-600 cursor-pointer"
-                                title="Remove sub-category"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </span>
+                            editingSubCat && editingSubCat.catIdx === i && editingSubCat.oldName === sub ? (
+                              <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px]">
+                                <input
+                                  type="text"
+                                  value={editingSubCat.value}
+                                  onChange={(e) => setEditingSubCat({ ...editingSubCat, value: e.target.value })}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") handleSaveEditSubCategory();
+                                    if (e.key === "Escape") setEditingSubCat(null);
+                                  }}
+                                  className="w-24 bg-transparent outline-none font-semibold text-foreground"
+                                  autoFocus
+                                />
+                                <button type="button" onClick={handleSaveEditSubCategory} className="text-emerald-600 hover:text-emerald-700 cursor-pointer" title="Save">
+                                  <Check className="w-3 h-3" />
+                                </button>
+                                <button type="button" onClick={() => setEditingSubCat(null)} className="text-muted-foreground hover:text-foreground cursor-pointer" title="Cancel">
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ) : (
+                              <span key={sub} className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-muted text-[11px] font-semibold text-foreground">
+                                <span>{sub}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSubCat({ catIdx: i, oldName: sub, value: sub })}
+                                  className="text-muted-foreground hover:text-foreground cursor-pointer"
+                                  title="Edit sub-category"
+                                >
+                                  <Pencil className="w-2.5 h-2.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteConfirm({ isOpen: true, type: "sub_category", index: i, name: sub })}
+                                  className="text-muted-foreground hover:text-rose-600 cursor-pointer"
+                                  title="Delete sub-category"
+                                >
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                </button>
+                              </span>
+                            )
                           ))}
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1093,16 +1213,47 @@ export function SalesSettings() {
                   <div className="pt-2 border-t border-border/40 space-y-1.5">
                     <div className="flex flex-wrap gap-1.5">
                       {(sourceSubMap[source] || []).map((sub) => (
-                        <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-[11px] font-semibold">
-                          {sub}
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveSubSource(source, sub)}
-                            className="text-muted-foreground hover:text-rose-600 cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
+                        editingSubSource && editingSubSource.source === source && editingSubSource.oldName === sub ? (
+                          <span key={sub} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px]">
+                            <input
+                              type="text"
+                              value={editingSubSource.value}
+                              onChange={(e) => setEditingSubSource({ ...editingSubSource, value: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleSaveEditSubSource();
+                                if (e.key === "Escape") setEditingSubSource(null);
+                              }}
+                              className="w-24 bg-transparent outline-none font-semibold text-foreground"
+                              autoFocus
+                            />
+                            <button type="button" onClick={handleSaveEditSubSource} className="text-emerald-600 hover:text-emerald-700 cursor-pointer" title="Save">
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button type="button" onClick={() => setEditingSubSource(null)} className="text-muted-foreground hover:text-foreground cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ) : (
+                          <span key={sub} className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-muted text-[11px] font-semibold">
+                            <span>{sub}</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSubSource({ source, oldName: sub, value: sub })}
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                              title="Edit sub-source"
+                            >
+                              <Pencil className="w-2.5 h-2.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ isOpen: true, type: "sub_source", index: i, name: sub, parentName: source })}
+                              className="text-muted-foreground hover:text-rose-600 cursor-pointer"
+                              title="Delete sub-source"
+                            >
+                              <Trash2 className="w-2.5 h-2.5" />
+                            </button>
+                          </span>
+                        )
                       ))}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1481,7 +1632,7 @@ export function SalesSettings() {
         isOpen={deleteConfirm.isOpen}
         onClose={() => setDeleteConfirm({ isOpen: false, type: null, index: -1, name: "" })}
         onConfirm={executeDelete}
-        title={`Delete ${deleteConfirm.type === 'category' ? 'Category' : deleteConfirm.type === 'source' ? 'Source' : 'Stage'}`}
+        title={`Delete ${deleteConfirm.type === 'category' ? 'Category' : deleteConfirm.type === 'sub_category' ? 'Sub-Category' : deleteConfirm.type === 'source' ? 'Source' : deleteConfirm.type === 'sub_source' ? 'Sub-Source' : 'Stage'}`}
         description={`Are you sure you want to delete "${deleteConfirm.name}"? This action cannot be undone.`}
         itemName={deleteConfirm.name}
       />
