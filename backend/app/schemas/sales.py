@@ -165,6 +165,10 @@ class SalesTargetBase(BaseModel):
     target_amount: float = Field(default=0.0, alias="targetAmount")
     achieved_amount: float = Field(default=0.0, alias="achievedAmount")
     category: Optional[str] = "Overall"
+    source: Optional[str] = "Overall"
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
+    member_ids: Optional[List[str]] = Field(default=None, alias="memberIds")
+    member_names: Optional[List[str]] = Field(default=None, alias="memberNames")
 
     class Config:
         populate_by_name = True
@@ -176,6 +180,10 @@ class SalesTargetUpdate(BaseModel):
     target_amount: Optional[float] = Field(default=None, alias="targetAmount")
     achieved_amount: Optional[float] = Field(default=None, alias="achievedAmount")
     category: Optional[str] = None
+    source: Optional[str] = None
+    sub_source: Optional[str] = Field(default=None, alias="subSource")
+    member_ids: Optional[List[str]] = Field(default=None, alias="memberIds")
+    member_names: Optional[List[str]] = Field(default=None, alias="memberNames")
 
     class Config:
         populate_by_name = True
@@ -202,6 +210,7 @@ class SalesSettingsUpdate(BaseModel):
     categories: Optional[List[Dict[str, Any]]] = None
     sources: Optional[List[str]] = None
     source_sub_map: Optional[Dict[str, List[str]]] = Field(default=None, alias="sourceSubMap")
+    source_targets: Optional[Dict[str, float]] = Field(default=None, alias="sourceTargets")
     assignment_rules: Optional[List[Dict[str, Any]]] = Field(default=None, alias="assignmentRules")
     eligible_owners: Optional[List[str]] = Field(default=None, alias="eligibleOwners")
     notifications: Optional[List[Dict[str, Any]]] = None
@@ -218,6 +227,7 @@ class SalesSettingsOut(BaseModel):
     categories: List[Dict[str, Any]] = []
     sources: List[str] = []
     source_sub_map: Dict[str, List[str]] = {}
+    source_targets: Dict[str, float] = {}
     assignment_rules: List[Dict[str, Any]] = []
     eligible_owners: List[str] = []
     notifications: List[Dict[str, Any]] = []

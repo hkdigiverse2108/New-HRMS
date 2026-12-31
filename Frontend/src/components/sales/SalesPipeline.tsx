@@ -279,7 +279,9 @@ export function SalesPipeline({
   const [view, setView] = useState<"kanban" | "table" | "timeline">("kanban");
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [subCategoryFilter, setSubCategoryFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [subSourceFilter, setSubSourceFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "this_month" | "last_month">("all");
   const [quoteModalLead, setQuoteModalLead] = useState<any | null>(null);
   const [quotations, setQuotations] = useState<any[]>([]);
@@ -329,6 +331,24 @@ export function SalesPipeline({
     return fromSettings.length > 0 ? fromSettings : Array.from(new Set(leads.map((l: any) => l.source || "Others")));
   }, [salesSettings, leads]);
 
+  const availableFilterSubCategories = useMemo(() => {
+    if (categoryFilter === "all") return [];
+    return (salesSettings?.categories || []).find((c: any) => c.name === categoryFilter)?.subCategories || [];
+  }, [salesSettings, categoryFilter]);
+
+  const availableFilterSubSources = useMemo(() => {
+    if (sourceFilter === "all") return [];
+    return salesSettings?.source_sub_map?.[sourceFilter] || [];
+  }, [salesSettings, sourceFilter]);
+
+  useEffect(() => {
+    setSubCategoryFilter("all");
+  }, [categoryFilter]);
+
+  useEffect(() => {
+    setSubSourceFilter("all");
+  }, [sourceFilter]);
+
   const handleStageChange = async (id: string, newStage: string) => {
     const leadObj: any = leads.find((l: any) => (l.id || l._id) === id);
     if (newStage.toLowerCase().includes("won") && !leadObj?.paymentScreenshot && !leadObj?.payment_screenshot) {
@@ -353,7 +373,9 @@ export function SalesPipeline({
     return leads.filter((l: any) => {
       if (q && !((l.company || "").toLowerCase().includes(q) || (l.contact || "").toLowerCase().includes(q) || (l.owner || "").toLowerCase().includes(q) || (l.phone || "").includes(q))) return false;
       if (categoryFilter !== "all" && (l.category || "Others") !== categoryFilter) return false;
+      if (subCategoryFilter !== "all" && (l.subCategory || l.sub_category || "") !== subCategoryFilter) return false;
       if (sourceFilter !== "all" && String(l.source || "").toLowerCase() !== String(sourceFilter).toLowerCase()) return false;
+      if (subSourceFilter !== "all" && String(l.subSource || l.sub_source || "").toLowerCase() !== String(subSourceFilter).toLowerCase()) return false;
       if (dateFilter !== "all") {
         const lDate = (l.date || (l.createdAt ? String(l.createdAt).split("T")[0] : "") || "") as string;
         if (dateFilter === "today" && lDate !== todayStr) return false;
@@ -362,7 +384,7 @@ export function SalesPipeline({
       }
       return true;
     });
-  }, [search, leads, categoryFilter, sourceFilter, dateFilter]);
+  }, [search, leads, categoryFilter, subCategoryFilter, sourceFilter, subSourceFilter, dateFilter]);
 
   // Active stages = settings order; resolve aliases (Lost <-> Client Lost, Won <-> Client Won) so lost/won leads never fall back to New Lead
   const activeStages = useMemo(() => {
@@ -429,18 +451,30 @@ export function SalesPipeline({
           <option value="all">All Categories</option>
           {availableCategories.map((c: string) => <option key={c} value={c}>{c}</option>)}
         </select>
+        {categoryFilter !== "all" && availableFilterSubCategories.length > 0 && (
+          <select value={subCategoryFilter} onChange={(e) => setSubCategoryFilter(e.target.value)} className="h-11 w-[calc(33.333%-0.34rem)] min-w-0 truncate sm:h-10 sm:w-auto sm:min-w-[140px] text-xs font-semibold border border-border rounded-xl px-2 sm:px-3 bg-background cursor-pointer">
+            <option value="all">All Sub-Categories</option>
+            {availableFilterSubCategories.map((sc: string) => <option key={sc} value={sc}>{sc}</option>)}
+          </select>
+        )}
         <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-11 w-[calc(33.333%-0.34rem)] min-w-0 truncate sm:h-10 sm:w-auto sm:min-w-[130px] text-xs font-semibold border border-border rounded-xl px-2 sm:px-3 bg-background cursor-pointer">
           <option value="all">All Sources</option>
           {availableSources.map((s: string) => <option key={s} value={s}>{s}</option>)}
         </select>
+        {sourceFilter !== "all" && availableFilterSubSources.length > 0 && (
+          <select value={subSourceFilter} onChange={(e) => setSubSourceFilter(e.target.value)} className="h-11 w-[calc(33.333%-0.34rem)] min-w-0 truncate sm:h-10 sm:w-auto sm:min-w-[140px] text-xs font-semibold border border-border rounded-xl px-2 sm:px-3 bg-background cursor-pointer">
+            <option value="all">All Sub-Sources</option>
+            {availableFilterSubSources.map((ss: string) => <option key={ss} value={ss}>{ss}</option>)}
+          </select>
+        )}
         <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value as any)} className="h-11 w-[calc(33.333%-0.34rem)] min-w-0 truncate sm:h-10 sm:w-auto sm:min-w-[130px] text-xs font-semibold border border-border rounded-xl px-2 sm:px-3 bg-background cursor-pointer">
           <option value="all">All Dates</option>
           <option value="today">Today</option>
           <option value="this_month">This Month</option>
           <option value="last_month">Last Month</option>
         </select>
-        {(categoryFilter !== "all" || sourceFilter !== "all" || dateFilter !== "all") && (
-          <button onClick={() => { setCategoryFilter("all"); setSourceFilter("all"); setDateFilter("all"); }} className="h-11 sm:h-10 px-4 text-xs font-bold rounded-xl border border-border bg-muted/50 hover:bg-muted">Clear</button>
+        {(categoryFilter !== "all" || subCategoryFilter !== "all" || sourceFilter !== "all" || subSourceFilter !== "all" || dateFilter !== "all") && (
+          <button onClick={() => { setCategoryFilter("all"); setSubCategoryFilter("all"); setSourceFilter("all"); setSubSourceFilter("all"); setDateFilter("all"); }} className="h-11 sm:h-10 px-4 text-xs font-bold rounded-xl border border-border bg-muted/50 hover:bg-muted">Clear</button>
         )}
 
         <div className="flex w-full items-center gap-2 sm:w-auto">

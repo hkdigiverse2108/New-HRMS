@@ -49,6 +49,7 @@ export type SalesSettings = {
   categories: { name: string; iconName?: string; color?: string; subCategories?: string[]; target?: number }[];
   sources: string[];
   source_sub_map?: Record<string, string[]>;
+  source_targets?: Record<string, number>;
   assignment_rules: { name: string; active: boolean }[];
   eligible_owners: string[];
   notifications: { title: string; subtitle?: string; active: boolean }[];
