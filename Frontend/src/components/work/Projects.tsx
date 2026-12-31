@@ -2711,6 +2711,7 @@ export function Projects({ isNew }: { isNew?: boolean }) {
   const [ccCustomStartDate, setCcCustomStartDate] = useState<string>("");
   const [ccCustomEndDate, setCcCustomEndDate] = useState<string>("");
   const [isUploadingCCExcel, setIsUploadingCCExcel] = useState(false);
+  const [isSyncingCcTasks, setIsSyncingCcTasks] = useState(false);
   const excelFileInputRef = useRef<HTMLInputElement>(null);
   const [isEditTargetsModalOpen, setIsEditTargetsModalOpen] = useState(false);
   const [targetsForm, setTargetsForm] = useState<{ post: number; reel: number }>({ post: 8, reel: 8 });
@@ -3376,12 +3377,8 @@ export function Projects({ isNew }: { isNew?: boolean }) {
     if (!selectedProjectId) return;
     const p = projects.find(x => x.id === selectedProjectId);
     if (!p?.startDate || !p?.endDate) return;
-    const s = new Date(p.startDate);
-    const e = new Date(p.endDate);
-    if (isNaN(s.getTime()) || isNaN(e.getTime())) return;
     const today = new Date();
-    setCustomDateRange({ from: s > today ? today : s, to: e < today ? e : today });
-    setCampaignDateRange("Custom");
+    const runningMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
     const targetMonth = typeof window !== "undefined" ? localStorage.getItem("hrms_cc_target_month") : null;
     const highlightId = typeof window !== "undefined" ? localStorage.getItem("hrms_cc_highlight_id") : null;
     let itemMonth: string | null = null;
@@ -3391,8 +3388,17 @@ export function Projects({ isNew }: { isNew?: boolean }) {
         itemMonth = item.postingDate.slice(0, 7);
       }
     }
-    const defMonth = targetMonth || itemMonth || getProjectMonths(p.startDate, p.endDate, today).def;
+    const defMonth = targetMonth || itemMonth || runningMonthStr;
     setCalendarMonthFilter(defMonth);
+
+    const s = new Date(p.startDate);
+    const e = new Date(p.endDate);
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) {
+      setReportMonth(runningMonthStr);
+      return;
+    }
+    setCustomDateRange({ from: s > today ? today : s, to: e < today ? e : today });
+    setCampaignDateRange("Custom");
     // F8: report month default = running month
     setReportMonth(getProjectMonths(p.startDate, p.endDate, today).def);
   }, [selectedProjectId]);
@@ -8506,20 +8512,25 @@ export function Projects({ isNew }: { isNew?: boolean }) {
                               </button>
                               <button
                                 type="button"
+                                disabled={isSyncingCcTasks}
                                 onClick={async (e) => {
                                   e.stopPropagation();
+                                  if (isSyncingCcTasks) return;
+                                  setIsSyncingCcTasks(true);
                                   try {
-                                    const res: any = await api.post(`/projects/${project.id}/content/sync-tasks`, {});
+                                    const res: any = await api.post(`/projects/${project.id}/content/sync-tasks`, {}, { showLoader: false });
                                     toast.success(`Synced tasks for ${res?.synced_items ?? 0} CC item(s)`);
                                   } catch (err: any) {
                                     toast.error(err?.message || "Failed to sync CC tasks");
+                                  } finally {
+                                    setIsSyncingCcTasks(false);
                                   }
                                 }}
                                 title="Re-sync all Content Calendar items with Tasks"
-                                className="h-8 flex items-center gap-1.5 px-3 border border-border/60 bg-card/90 text-foreground hover:bg-muted/80 font-semibold text-xs rounded-xl transition-all shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
+                                className="h-8 flex items-center gap-1.5 px-3 border border-border/60 bg-card/90 text-foreground hover:bg-muted/80 font-semibold text-xs rounded-xl transition-all shadow-sm shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                               >
-                                <RefreshCw className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span className="whitespace-nowrap">Sync Tasks</span>
+                                <RefreshCw className={cn("w-3.5 h-3.5 text-emerald-600 shrink-0", isSyncingCcTasks && "animate-spin")} />
+                                <span className="whitespace-nowrap">{isSyncingCcTasks ? "Syncing..." : "Sync Tasks"}</span>
                               </button>
                               <button
                                 onClick={(e) => {
