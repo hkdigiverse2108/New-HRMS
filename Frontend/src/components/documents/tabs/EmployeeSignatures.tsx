@@ -112,7 +112,7 @@ export function EmployeeSignatures() {
   // Helper to check if employee is active & not deleted
   const isEmpActive = (emp: Employee) => {
     if (!emp) return false;
-    if (emp.status === "Inactive" || emp.status === "inactive") return false;
+    if (String(emp.status || "").toLowerCase() === "inactive") return false;
     if (emp.activelyUsingHRMS === false) return false;
     if ((emp as any).is_deleted || (emp as any).is_delete || (emp as any).is_block) return false;
     return true;

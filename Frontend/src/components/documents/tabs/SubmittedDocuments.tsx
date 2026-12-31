@@ -212,7 +212,7 @@ export function SubmittedDocuments() {
 
     // Filter employees - EXCLUDE Admins & Subadmins, and EXCLUDE Inactive/Deleted employees
     const nonAdminEmployees = employees.filter(emp => {
-      const isInactive = emp.status === "Inactive" || emp.status === "inactive" || emp.activelyUsingHRMS === false || (emp as any).is_deleted || (emp as any).is_delete || (emp as any).is_block;
+      const isInactive = String(emp.status || "").toLowerCase() === "inactive" || emp.activelyUsingHRMS === false || (emp as any).is_deleted || (emp as any).is_delete || (emp as any).is_block;
       if (isInactive) return false;
       const roleStr = String(emp.role || emp.designation || "").toLowerCase();
       const nameStr = String(emp.name || "").toLowerCase();
@@ -273,7 +273,7 @@ export function SubmittedDocuments() {
   // Format clean employee options without raw Mongo ObjectIds and excluding Admins and Inactive employees
   const formattedEmployeeOptions = useMemo(() => {
     const nonAdmins = employees.filter(e => {
-      const isInactive = e.status === "Inactive" || e.status === "inactive" || e.activelyUsingHRMS === false || (e as any).is_deleted || (e as any).is_delete || (e as any).is_block;
+      const isInactive = String(e.status || "").toLowerCase() === "inactive" || e.activelyUsingHRMS === false || (e as any).is_deleted || (e as any).is_delete || (e as any).is_block;
       if (isInactive) return false;
       const roleStr = String(e.role || e.designation || "").toLowerCase();
       const nameStr = String(e.name || "").toLowerCase();

@@ -44,7 +44,7 @@ export function VerifyContracts() {
   // Derive real contracts from active employee list only (excluding inactive and deleted employees)
   const contractItems: EmployeeContractItem[] = employees
     .filter((emp) => {
-      const isInactive = emp.status === "Inactive" || emp.status === "inactive" || emp.activelyUsingHRMS === false || (emp as any).is_deleted || (emp as any).is_delete || (emp as any).is_block;
+      const isInactive = String(emp.status || "").toLowerCase() === "inactive" || emp.activelyUsingHRMS === false || (emp as any).is_deleted || (emp as any).is_delete || (emp as any).is_block;
       if (isInactive) return false;
       return emp.hasBond || emp.hasEmployment || emp.bondStartDate || emp.bondEndDate;
     })
