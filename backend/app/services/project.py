@@ -405,6 +405,16 @@ class ProjectService:
                                     if current_user_id:
                                         update_fields["assigned_by"] = current_user_id
                                     await TaskRepository.update(str(task["_id"]), update_fields)
+                        elif not old_emp_id and role != "cc_creator":
+                            # Role was previously unassigned: sync any existing CC items so missing tasks are created now
+                            from app.services.content import ContentService
+                            from app.database.db import get_database
+                            _db = get_database()
+                            cc_items = await _db["content_items"].find(
+                                {"project_id": str(project_id), "is_deleted": {"$ne": True}}
+                            ).to_list(length=500)
+                            for ci in cc_items:
+                                await ContentService._sync_tasks_for_content(str(ci["_id"]), ci, updated, current_user_id)
                         elif role == "cc_creator":
                             # Create new Content Calendar task for the assigned person
                             from app.services.task import TaskService

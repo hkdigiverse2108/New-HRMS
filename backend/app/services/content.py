@@ -923,11 +923,8 @@ class ContentService:
 
         user_name = "Admin"
         lookup_uid = current_user_id
-        if not lookup_uid and existing_item and existing_item.get("project_id"):
-            from app.services.project import ProjectService
-            proj_obj = await ProjectService.get_project_by_id(existing_item["project_id"])
-            if proj_obj:
-                lookup_uid = (proj_obj.get("creative_team") or {}).get("cc_creator") or proj_obj.get("assigned_employee_id")
+        if not lookup_uid and project:
+            lookup_uid = (project.get("creative_team") or {}).get("cc_creator") or project.get("assigned_employee_id")
         if lookup_uid:
             from app.repository.employee import EmployeeRepository
             emp = await EmployeeRepository.get_employee_by_id(str(lookup_uid))
@@ -1189,11 +1186,8 @@ class ContentService:
         # 1. Content Calendar Row Activity History logging on Content Item itself
         user_name = "Admin"
         lookup_uid = current_user_id
-        if not lookup_uid and existing_item and existing_item.get("project_id"):
-            from app.services.project import ProjectService
-            proj_obj = await ProjectService.get_project_by_id(existing_item["project_id"])
-            if proj_obj:
-                lookup_uid = (proj_obj.get("creative_team") or {}).get("cc_creator") or proj_obj.get("assigned_employee_id")
+        if not lookup_uid and project:
+            lookup_uid = (project.get("creative_team") or {}).get("cc_creator") or project.get("assigned_employee_id")
         if lookup_uid:
             from app.repository.employee import EmployeeRepository
             emp = await EmployeeRepository.get_employee_by_id(str(lookup_uid))

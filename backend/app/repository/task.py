@@ -102,6 +102,7 @@ class TaskRepository:
         try:
             issue_cursor = collection.find({
                 "is_deleted": False,
+                "status": {"$nin": ["completed", "done"]},
                 "content_item_id": {"$exists": True, "$ne": None, "$ne": ""},
                 "$or": [
                     {"task_category": {"$in": ["Client Issue", "Pending"]}},
@@ -152,8 +153,6 @@ class TaskRepository:
                         "content_item_id": cid,
                         "$or": cls.STAGE_MATCHERS[stage]["$or"]
                     })
-                else:
-                    issue_nor_clauses.append({"content_item_id": cid})
             return issue_nor_clauses
         except Exception as e:
             logger.error(f"Error computing issue nor clauses: {e}")
