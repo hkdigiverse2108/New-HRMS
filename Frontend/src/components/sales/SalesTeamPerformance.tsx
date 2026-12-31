@@ -232,15 +232,18 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
 
   const sourcePerformance = useMemo(() => {
     const settingsSources = salesSettings?.sources || [];
+    const sourceTargetsConfig = salesSettings?.source_targets || {};
     const subMapConfig = salesSettings?.source_sub_map || {};
     const srcMap = new Map<
       string,
       {
         name: string;
+        target: number;
         totalLeads: number;
         activeHotLeads: number;
         wonDeals: number;
         revenue: number;
+        members: Set<string>;
         subs: Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>;
       }
     >();
@@ -251,20 +254,27 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
       (subMapConfig[s] || []).forEach((ss: string) => {
         if (ss) subs.set(ss, { name: ss, totalLeads: 0, wonDeals: 0, revenue: 0 });
       });
-      srcMap.set(s, { name: s, totalLeads: 0, activeHotLeads: 0, wonDeals: 0, revenue: 0, subs });
+      srcMap.set(s, { name: s, target: Number(sourceTargetsConfig[s]) || 0, totalLeads: 0, activeHotLeads: 0, wonDeals: 0, revenue: 0, members: new Set<string>(), subs });
     });
 
     leads.forEach((l: any) => {
       const srcName = l.source || "Others";
       const existing = srcMap.get(srcName) || {
         name: srcName,
+        target: Number(sourceTargetsConfig[srcName]) || 0,
         totalLeads: 0,
         activeHotLeads: 0,
         wonDeals: 0,
         revenue: 0,
+        members: new Set<string>(),
         subs: new Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>(),
       };
       existing.totalLeads += 1;
+      const arr = Array.isArray(l.assignedTo) ? l.assignedTo : [l.assignedTo || l.owner];
+      arr.forEach((m: any) => {
+        const s = String(m || "").trim();
+        if (s) existing.members.add(s);
+      });
       const won = isWonLead(l);
       const lost = isLostLead(l);
       if (won) {
@@ -289,6 +299,8 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
 
     return Array.from(srcMap.values()).map((s) => ({
       ...s,
+      memberCount: s.members.size,
+      memberNames: Array.from(s.members),
       conversionPct: s.totalLeads > 0 ? Math.round((s.wonDeals / s.totalLeads) * 100) : 0,
       subList: Array.from(s.subs.values()).map((sub) => ({
         ...sub,
@@ -502,6 +514,8 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
                 <thead>
                   <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
                     <th className="py-2.5 pr-4 font-bold">Source / Sub-Source</th>
+                    <th className="py-2.5 px-3 font-bold text-right">Target (₹)</th>
+                    <th className="py-2.5 px-3 font-bold text-right">Members</th>
                     <th className="py-2.5 px-3 font-bold text-right">Total Leads</th>
                     <th className="py-2.5 px-3 font-bold text-right">Active / Hot</th>
                     <th className="py-2.5 px-3 font-bold text-right">Won Deals</th>
@@ -514,6 +528,12 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
                     <Fragment key={src.name}>
                       <tr className="hover:bg-muted/30 transition-colors">
                         <td className="py-3 pr-4 font-bold text-foreground">{src.name}</td>
+                        <td className="py-3 px-3 text-right text-muted-foreground font-medium">
+                          {src.target > 0 ? formatCurrency(src.target) : "—"}
+                        </td>
+                        <td className="py-3 px-3 text-right font-semibold" title={src.memberNames.join(", ")}>
+                          {src.memberCount}
+                        </td>
                         <td className="py-3 px-3 text-right font-semibold">{src.totalLeads}</td>
                         <td className="py-3 px-3 text-right font-medium text-amber-600">{src.activeHotLeads}</td>
                         <td className="py-3 px-3 text-right font-semibold text-emerald-600">{src.wonDeals}</td>
@@ -523,6 +543,8 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
                       {src.subList.map((sub) => (
                         <tr key={`${src.name}::${sub.name}`} className="bg-muted/15 text-muted-foreground">
                           <td className="py-2 pr-4 pl-6 font-medium">↳ {sub.name}</td>
+                          <td className="py-2 px-3 text-right">—</td>
+                          <td className="py-2 px-3 text-right">—</td>
                           <td className="py-2 px-3 text-right">{sub.totalLeads}</td>
                           <td className="py-2 px-3 text-right">—</td>
                           <td className="py-2 px-3 text-right text-emerald-600 font-medium">{sub.wonDeals}</td>
@@ -534,7 +556,7 @@ export function SalesTeamPerformance({ onAction }: { onAction?: (action: string)
                   ))}
                   {sourcePerformance.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                      <td colSpan={8} className="py-8 text-center text-muted-foreground">
                         No source data available yet.
                       </td>
                     </tr>

@@ -324,9 +324,11 @@ export function SalesSettings() {
   const [newSubCatInputs, setNewSubCatInputs] = useState<Record<number, string>>({});
   const [editingSubCat, setEditingSubCat] = useState<{ catIdx: number; oldName: string; value: string } | null>(null);
   const [sourceSubMap, setSourceSubMap] = useState<Record<string, string[]>>(() => salesSettings?.source_sub_map || {});
+  const [sourceTargets, setSourceTargets] = useState<Record<string, number>>(() => salesSettings?.source_targets || {});
   const [newSubSourceInputs, setNewSubSourceInputs] = useState<Record<string, string>>({});
   const [editingSubSource, setEditingSubSource] = useState<{ source: string; oldName: string; value: string } | null>(null);
   const [newSourceName, setNewSourceName] = useState("");
+  const [newSourceTarget, setNewSourceTarget] = useState("");
   const [newStageName, setNewStageName] = useState("");
   const [newCategoryIconIdx, setNewCategoryIconIdx] = useState(0);
   const [isIconPickerOpen, setIsIconPickerOpen] = useState(false);
@@ -336,6 +338,12 @@ export function SalesSettings() {
       setSourceSubMap(salesSettings.source_sub_map);
     }
   }, [salesSettings?.source_sub_map]);
+
+  useEffect(() => {
+    if (salesSettings?.source_targets) {
+      setSourceTargets(salesSettings.source_targets);
+    }
+  }, [salesSettings?.source_targets]);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{
     isOpen: boolean;
@@ -357,6 +365,7 @@ export function SalesSettings() {
 
   const [editingSourceIdx, setEditingSourceIdx] = useState<number | null>(null);
   const [editSourceName, setEditSourceName] = useState("");
+  const [editSourceTarget, setEditSourceTarget] = useState("");
 
   const [editingStageIdx, setEditingStageIdx] = useState<number | null>(null);
   const [editStageName, setEditStageName] = useState("");
@@ -558,10 +567,15 @@ export function SalesSettings() {
       toast.error("Please enter a lead source name first");
       return;
     }
-    const updated = [newSourceName.trim(), ...sources];
+    const name = newSourceName.trim();
+    const parsedTarget = parseFloat(newSourceTarget) || 0;
+    const updated = [name, ...sources];
+    const nextTargets = parsedTarget > 0 ? { ...sourceTargets, [name]: parsedTarget } : sourceTargets;
     setSources(updated);
-    await updateSalesSettings({ sources: updated } as any, { silent: true });
+    setSourceTargets(nextTargets);
+    await updateSalesSettings({ sources: updated, source_targets: nextTargets } as any, { silent: true });
     setNewSourceName("");
+    setNewSourceTarget("");
     toast.success("Lead source added");
   };
 
@@ -685,6 +699,7 @@ export function SalesSettings() {
     if (!src) return;
     setEditingSourceIdx(idx);
     setEditSourceName(src);
+    setEditSourceTarget(sourceTargets[src] ? String(sourceTargets[src]) : "");
   };
   const saveEditSource = async () => {
     if (editingSourceIdx === null) return;
@@ -694,10 +709,21 @@ export function SalesSettings() {
     }
     const oldName = sources[editingSourceIdx];
     const newName = editSourceName.trim();
+    const parsedTarget = parseFloat(editSourceTarget) || 0;
     const updated = [...sources];
     updated[editingSourceIdx] = newName;
+    const nextTargets = { ...sourceTargets };
+    if (oldName && oldName !== newName) {
+      delete nextTargets[oldName];
+    }
+    if (parsedTarget > 0) {
+      nextTargets[newName] = parsedTarget;
+    } else {
+      delete nextTargets[newName];
+    }
     setSources(updated);
-    await updateSalesSettings({ sources: updated } as any);
+    setSourceTargets(nextTargets);
+    await updateSalesSettings({ sources: updated, source_targets: nextTargets } as any, { silent: true });
     if (oldName && oldName !== newName) {
       try {
         const res = await api.post<{ migrated: number }>("/sales/settings/rename-source", { old_name: oldName, new_name: newName }, { showErrorToast: false });
@@ -1167,16 +1193,26 @@ export function SalesSettings() {
         {/* Lead Sources Tab */}
         {activeTab === "Lead Sources" && (
           <div className="animate-in fade-in slide-in-from-bottom-2">
-            <div className="mb-8 flex flex-col sm:flex-row items-center gap-4">
+            <div className="mb-8 flex flex-col sm:flex-row items-center gap-3">
               <input
                 type="text"
                 placeholder="New lead source"
                 value={newSourceName}
                 onChange={(e) => setNewSourceName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddSource()}
-                className="w-full sm:w-80 rounded-full border border-border bg-white px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full sm:w-72 rounded-full border border-border bg-white px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Target ₹ (optional)"
+                value={newSourceTarget}
+                onChange={(e) => setNewSourceTarget(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleAddSource()}
+                className="w-full sm:w-44 rounded-full border border-border bg-white px-5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
               />
               <button
+                type="button"
                 onClick={handleAddSource}
                 className="flex w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
@@ -1185,27 +1221,61 @@ export function SalesSettings() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {sources.map((source: any, i: number) => (
+              {sources.map((source: any, i: number) => {
+                const srcMembers = new Set<string>();
+                leads.forEach((l: any) => {
+                  if ((l.source || "").toLowerCase() === String(source).toLowerCase()) {
+                    const arr = Array.isArray(l.assignedTo) ? l.assignedTo : [l.assignedTo || l.owner];
+                    arr.forEach((m: any) => {
+                      const s = String(m || "").trim();
+                      if (s) srcMembers.add(s);
+                    });
+                  }
+                });
+                const srcTargetVal = Number(sourceTargets[source] || 0);
+                return (
                 <div key={i} className="flex flex-col justify-between gap-2.5 rounded-2xl border border-border bg-white p-4 transition-colors hover:bg-muted/20">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     {editingSourceIdx === i ? (
-                      <div className="flex items-center gap-2 w-full">
+                      <div className="flex flex-col gap-2 w-full">
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={editSourceName}
+                            onChange={(e) => setEditSourceName(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && saveEditSource()}
+                            className="flex-1 rounded-md border border-border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30 bg-transparent"
+                            autoFocus
+                          />
+                          <button type="button" onClick={saveEditSource} className="text-emerald-600 hover:text-emerald-700"><Check className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => setEditingSourceIdx(null)} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
+                        </div>
                         <input
-                          value={editSourceName}
-                          onChange={(e) => setEditSourceName(e.target.value)}
+                          type="number"
+                          min="0"
+                          placeholder="Source Target ₹ (optional)"
+                          value={editSourceTarget}
+                          onChange={(e) => setEditSourceTarget(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && saveEditSource()}
-                          className="flex-1 rounded-md border border-border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30 bg-transparent"
-                          autoFocus
+                          className="w-full rounded-md border border-border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-emerald-500/30 bg-transparent"
                         />
-                        <button onClick={saveEditSource} className="text-emerald-600 hover:text-emerald-700"><Check className="h-3.5 w-3.5" /></button>
-                        <button onClick={() => setEditingSourceIdx(null)} className="text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
                       </div>
                     ) : (
                       <>
-                        <span className="font-bold text-sm">{source}</span>
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => startEditSource(i)} className="text-muted-foreground hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                          <button onClick={() => confirmDeleteSource(i, source)} className="text-rose-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                        <div className="min-w-0">
+                          <span className="font-bold text-sm block truncate">{source}</span>
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            {srcTargetVal > 0 ? (
+                              <span className="text-emerald-600 font-bold">Target: ₹{srcTargetVal.toLocaleString("en-IN")}</span>
+                            ) : (
+                              "No target set"
+                            )}
+                            {" · "}
+                            {srcMembers.size} {srcMembers.size === 1 ? "Member" : "Members"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button type="button" onClick={() => startEditSource(i)} className="text-muted-foreground hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => confirmDeleteSource(i, source)} className="text-rose-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
                         </div>
                       </>
                     )}
@@ -1275,7 +1345,8 @@ export function SalesSettings() {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

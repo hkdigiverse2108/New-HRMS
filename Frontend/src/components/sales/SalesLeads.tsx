@@ -118,6 +118,7 @@ export function SalesLeads({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [subCategoryFilter, setSubCategoryFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [subSourceFilter, setSubSourceFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "this_month" | "last_month">("all");
   const [employeeFilter, setEmployeeFilter] = useState("all");
 
@@ -158,11 +159,15 @@ export function SalesLeads({
   // Reset pagination when active tab or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchTerm, categoryFilter, subCategoryFilter, sourceFilter, dateFilter, employeeFilter]);
+  }, [activeTab, searchTerm, categoryFilter, subCategoryFilter, sourceFilter, subSourceFilter, dateFilter, employeeFilter]);
 
   useEffect(() => {
     setSubCategoryFilter("all");
   }, [categoryFilter]);
+
+  useEffect(() => {
+    setSubSourceFilter("all");
+  }, [sourceFilter]);
 
   // Quick Add Form with Sticky Dropdowns (Persisted in localStorage)
   const [quickAddName, setQuickAddName] = useState("");
@@ -198,6 +203,7 @@ export function SalesLeads({
   // Target Form
   const [targetForm, setTargetForm] = useState({
     employeeId: "",
+    memberIds: [] as string[],
     type: "Monthly",
     month: "October",
     year: new Date().getFullYear(),
@@ -205,6 +211,8 @@ export function SalesLeads({
     endDate: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
     targetAmount: 100000,
     category: "Overall",
+    source: "Overall",
+    subSource: "",
   });
   const [isTargetSubmitting, setIsTargetSubmitting] = useState(false);
 
@@ -247,6 +255,11 @@ export function SalesLeads({
     if (categoryFilter === "all") return [];
     return (salesSettings?.categories || []).find((c: any) => c.name === categoryFilter)?.subCategories || [];
   }, [salesSettings, categoryFilter]);
+
+  const availableFilterSubSources = useMemo(() => {
+    if (sourceFilter === "all") return [];
+    return salesSettings?.source_sub_map?.[sourceFilter] || [];
+  }, [salesSettings, sourceFilter]);
 
   const quickAddSubCategories = useMemo(() => {
     return (salesSettings?.categories || []).find((c: any) => c.name === quickAddCategory)?.subCategories || [];
@@ -297,15 +310,18 @@ export function SalesLeads({
     };
     const getRev = (l: any) =>
       Number(l.netAmount || l.net_amount || l.dealValue || l.deal_value || l.budget || l.expectedIncome) || 0;
+    const sourceTargetsConfig = salesSettings?.source_targets || {};
     const subMapConfig = salesSettings?.source_sub_map || {};
     const srcMap = new Map<
       string,
       {
         name: string;
+        target: number;
         totalLeads: number;
         activeHotLeads: number;
         wonDeals: number;
         revenue: number;
+        members: Set<string>;
         subs: Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>;
       }
     >();
@@ -315,19 +331,26 @@ export function SalesLeads({
       (subMapConfig[s] || []).forEach((ss: string) => {
         if (ss) subs.set(ss, { name: ss, totalLeads: 0, wonDeals: 0, revenue: 0 });
       });
-      srcMap.set(s, { name: s, totalLeads: 0, activeHotLeads: 0, wonDeals: 0, revenue: 0, subs });
+      srcMap.set(s, { name: s, target: Number(sourceTargetsConfig[s]) || 0, totalLeads: 0, activeHotLeads: 0, wonDeals: 0, revenue: 0, members: new Set<string>(), subs });
     });
     leads.forEach((l: any) => {
       const srcName = l.source || "Others";
       const entry = srcMap.get(srcName) || {
         name: srcName,
+        target: Number(sourceTargetsConfig[srcName]) || 0,
         totalLeads: 0,
         activeHotLeads: 0,
         wonDeals: 0,
         revenue: 0,
+        members: new Set<string>(),
         subs: new Map<string, { name: string; totalLeads: number; wonDeals: number; revenue: number }>(),
       };
       entry.totalLeads += 1;
+      const arr = Array.isArray(l.assignedTo) ? l.assignedTo : [l.assignedTo || l.owner];
+      arr.forEach((m: any) => {
+        const s = String(m || "").trim();
+        if (s) entry.members.add(s);
+      });
       const won = isWon(l);
       const lost = isLost(l);
       if (won) {
@@ -350,6 +373,8 @@ export function SalesLeads({
     });
     return Array.from(srcMap.values()).map((s) => ({
       ...s,
+      memberCount: s.members.size,
+      memberNames: Array.from(s.members),
       conversionPct: s.totalLeads > 0 ? Math.round((s.wonDeals / s.totalLeads) * 100) : 0,
       subList: Array.from(s.subs.values()).map((sub) => ({
         ...sub,
@@ -500,6 +525,9 @@ export function SalesLeads({
     }
     if (sourceFilter !== "all") {
       result = result.filter((l) => (l.source || "").toLowerCase() === sourceFilter.toLowerCase());
+    }
+    if (subSourceFilter !== "all") {
+      result = result.filter((l) => (l.subSource || (l as any).sub_source || "").toLowerCase() === subSourceFilter.toLowerCase());
     }
     if (dateFilter === "today") {
       result = result.filter((l) => {
@@ -773,19 +801,30 @@ export function SalesLeads({
   // Target creation handler
   const handleSetTarget = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetForm.employeeId) {
-      toast.error("Please select an employee");
+    const selectedMemberIds = targetForm.memberIds.length > 0
+      ? targetForm.memberIds
+      : targetForm.employeeId
+        ? [targetForm.employeeId]
+        : [];
+    if (selectedMemberIds.length === 0 && targetForm.source === "Overall") {
+      toast.error("Please select at least one salesperson or a specific Lead Source");
       return;
     }
 
     setIsTargetSubmitting(true);
     try {
-      const emp = employees.find((em) => em.id === targetForm.employeeId);
-      const empName = emp ? emp.name || `${emp.firstName} ${emp.lastName}`.trim() : "Sales Executive";
+      const selectedEmps = employees.filter((em) => selectedMemberIds.includes(em.id));
+      const memberNames = selectedEmps.map((em) => em.name || `${em.firstName} ${em.lastName}`.trim()).filter(Boolean);
+      const primaryEmpId = selectedMemberIds[0] || `source:${targetForm.source}`;
+      const primaryEmpName = memberNames.length > 1
+        ? `${memberNames[0]} +${memberNames.length - 1}`
+        : memberNames[0] || (targetForm.source !== "Overall" ? `${targetForm.source} Team` : "Sales Executive");
 
       await api.post("/sales-targets", {
-        employeeId: targetForm.employeeId,
-        employeeName: empName,
+        employeeId: primaryEmpId,
+        employeeName: primaryEmpName,
+        memberIds: selectedMemberIds,
+        memberNames,
         type: targetForm.type,
         month: targetForm.month,
         year: Number(targetForm.year),
@@ -793,6 +832,8 @@ export function SalesLeads({
         endDate: targetForm.type === "Custom" ? targetForm.endDate : undefined,
         targetAmount: Number(targetForm.targetAmount),
         category: targetForm.category,
+        source: targetForm.source,
+        subSource: targetForm.subSource || undefined,
         currentAchievement: 0,
         status: "Active",
       });
@@ -1046,13 +1087,31 @@ export function SalesLeads({
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Source</p>
               <select
                 value={availableSources.includes(lead.source as string) ? (lead.source as string) : "Others"}
-                onChange={(e) => handleInlineUpdate(leadId, "source", e.target.value)}
+                onChange={(e) => {
+                  const newSrc = e.target.value;
+                  handleInlineUpdate(leadId, "source", newSrc);
+                  if ((lead as any).subSource || (lead as any).sub_source) {
+                    handleInlineUpdate(leadId, "subSource", "");
+                  }
+                }}
                 className={selectCls}
               >
                 {Array.from(new Set([...availableSources, "Others"])).map((s) => (
                   <option key={s} value={s} className="bg-popover text-foreground">{s}</option>
                 ))}
               </select>
+              {(salesSettings?.source_sub_map?.[lead.source as string] || []).length > 0 && (
+                <select
+                  value={(lead as any).subSource || (lead as any).sub_source || ""}
+                  onChange={(e) => handleInlineUpdate(leadId, "subSource", e.target.value)}
+                  className={cn(selectCls, "mt-1 text-[11px]")}
+                >
+                  <option value="">Sub-Source...</option>
+                  {(salesSettings?.source_sub_map?.[lead.source as string] || []).map((ss: string) => (
+                    <option key={ss} value={ss} className="bg-popover text-foreground">{ss}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <div className="min-w-0 space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Category</p>
@@ -1426,17 +1485,39 @@ export function SalesLeads({
 
                             {/* Source Dropdown */}
                             <td className="px-4 py-3 whitespace-nowrap">
-                              <select
-                                value={availableSources.includes(lead.source as string) ? (lead.source as string) : "Others"}
-                                onChange={(e) => handleInlineUpdate(leadId, "source", e.target.value)}
-                                className="h-7 text-xs font-semibold border border-border bg-background px-2 min-w-[110px] rounded-lg cursor-pointer outline-none text-foreground focus:ring-1 focus:ring-primary"
-                              >
-                                {Array.from(new Set([...availableSources, "Others"])).map((s) => (
-                                  <option key={s} value={s} className="bg-popover text-foreground">
-                                    {s}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  value={availableSources.includes(lead.source as string) ? (lead.source as string) : "Others"}
+                                  onChange={(e) => {
+                                    const newSrc = e.target.value;
+                                    handleInlineUpdate(leadId, "source", newSrc);
+                                    if ((lead as any).subSource || (lead as any).sub_source) {
+                                      handleInlineUpdate(leadId, "subSource", "");
+                                    }
+                                  }}
+                                  className="h-7 text-xs font-semibold border border-border bg-background px-2 min-w-[110px] rounded-lg cursor-pointer outline-none text-foreground focus:ring-1 focus:ring-primary"
+                                >
+                                  {Array.from(new Set([...availableSources, "Others"])).map((s) => (
+                                    <option key={s} value={s} className="bg-popover text-foreground">
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                                {(salesSettings?.source_sub_map?.[lead.source as string] || []).length > 0 && (
+                                  <select
+                                    value={(lead as any).subSource || (lead as any).sub_source || ""}
+                                    onChange={(e) => handleInlineUpdate(leadId, "subSource", e.target.value)}
+                                    className="h-7 text-[11px] font-medium border border-border bg-muted/40 px-2 min-w-[100px] rounded-lg cursor-pointer outline-none text-foreground focus:ring-1 focus:ring-primary"
+                                  >
+                                    <option value="">Sub-Source...</option>
+                                    {(salesSettings?.source_sub_map?.[lead.source as string] || []).map((ss: string) => (
+                                      <option key={ss} value={ss} className="bg-popover text-foreground">
+                                        {ss}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
                             </td>
 
                             {/* Category */}
@@ -1739,7 +1820,15 @@ export function SalesLeads({
 
   // Achieved amount for a target: stored achievement or won leads in its period, whichever is higher
   const getTargetProgress = (t: (typeof targets)[number]) => {
-    const empName = (t.employeeName || "").toLowerCase();
+    const memberNamesList: string[] = Array.isArray((t as any).memberNames) && (t as any).memberNames.length > 0
+      ? (t as any).memberNames.map((n: string) => n.toLowerCase())
+      : t.employeeName && !String(t.employeeId || "").startsWith("source:")
+        ? [t.employeeName.toLowerCase()]
+        : [];
+    const targetSrc = ((t as any).source || "Overall").toLowerCase();
+    const targetSubSrc = ((t as any).subSource || (t as any).sub_source || "").toLowerCase();
+    const targetCat = (t.category || "Overall").toLowerCase();
+
     const dynamicAchieved = leads
       .filter((l) => {
         const isWon =
@@ -1749,14 +1838,26 @@ export function SalesLeads({
           l.stage === "Won";
         if (!isWon) return false;
 
-        const assignedArr = Array.isArray(l.assignedTo)
-          ? l.assignedTo
-          : [l.assignedTo || l.owner || ""];
-        const matchesEmp =
-          !empName ||
-          assignedArr.some((a: string) => String(a).toLowerCase().includes(empName)) ||
-          (l.owner && String(l.owner).toLowerCase().includes(empName));
-        if (!matchesEmp) return false;
+        if (targetSrc !== "overall" && (l.source || "").toLowerCase() !== targetSrc) {
+          return false;
+        }
+        if (targetSubSrc && ((l as any).subSource || (l as any).sub_source || "").toLowerCase() !== targetSubSrc) {
+          return false;
+        }
+        if (targetCat !== "overall" && (l.category || "Others").toLowerCase() !== targetCat) {
+          return false;
+        }
+
+        if (memberNamesList.length > 0) {
+          const assignedArr = Array.isArray(l.assignedTo)
+            ? l.assignedTo
+            : [l.assignedTo || l.owner || ""];
+          const matchesEmp = memberNamesList.some((empName) =>
+            assignedArr.some((a: string) => String(a).toLowerCase().includes(empName)) ||
+            (l.owner && String(l.owner).toLowerCase().includes(empName))
+          );
+          if (!matchesEmp) return false;
+        }
 
         if (t.type === "Monthly" && t.month && t.year) {
           const closed = l.closedDate || l.date || l.createdAt;
@@ -2095,6 +2196,22 @@ export function SalesLeads({
                 </SelectContent>
               </Select>
 
+              {sourceFilter !== "all" && availableFilterSubSources.length > 0 && (
+                <Select value={subSourceFilter} onValueChange={setSubSourceFilter}>
+                  <SelectTrigger className="w-full sm:w-[140px] min-h-[44px] sm:min-h-0 sm:h-9 text-xs font-semibold border-border">
+                    <SelectValue placeholder="Sub-Source" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sub-Sources</SelectItem>
+                    {availableFilterSubSources.map((ss) => (
+                      <SelectItem key={ss} value={ss}>
+                        {ss}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+
               <Select value={dateFilter} onValueChange={(val: any) => setDateFilter(val)}>
                 <SelectTrigger className="w-full sm:w-[115px] min-h-[44px] sm:min-h-0 sm:h-9 text-xs font-semibold border-border">
                   <SelectValue placeholder="Date Range" />
@@ -2107,7 +2224,7 @@ export function SalesLeads({
                 </SelectContent>
               </Select>
 
-              {(dateFilter !== "all" || sourceFilter !== "all" || categoryFilter !== "all" || subCategoryFilter !== "all" || employeeFilter !== "all" || searchTerm) && (
+              {(dateFilter !== "all" || sourceFilter !== "all" || subSourceFilter !== "all" || categoryFilter !== "all" || subCategoryFilter !== "all" || employeeFilter !== "all" || searchTerm) && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -2115,6 +2232,7 @@ export function SalesLeads({
                   onClick={() => {
                     setDateFilter("all");
                     setSourceFilter("all");
+                    setSubSourceFilter("all");
                     setCategoryFilter("all");
                     setSubCategoryFilter("all");
                     setEmployeeFilter("all");
@@ -2182,12 +2300,19 @@ export function SalesLeads({
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Select Salesperson
+                    <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                      <span>Select Members / Salesperson</span>
+                      {targetForm.memberIds.length > 0 && (
+                        <span className="text-[10px] font-bold text-emerald-600">{targetForm.memberIds.length} Selected</span>
+                      )}
                     </Label>
                     <Select
                       value={targetForm.employeeId}
-                      onValueChange={(val) => setTargetForm({ ...targetForm, employeeId: val })}
+                      onValueChange={(val) => setTargetForm({
+                        ...targetForm,
+                        employeeId: val,
+                        memberIds: targetForm.memberIds.includes(val) ? targetForm.memberIds : [...targetForm.memberIds, val],
+                      })}
                     >
                       <SelectTrigger className="text-xs h-9">
                         <SelectValue placeholder="Choose salesperson..." />
@@ -2200,6 +2325,26 @@ export function SalesLeads({
                         ))}
                       </SelectContent>
                     </Select>
+                    {targetForm.memberIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {targetForm.memberIds.map((id) => {
+                          const em = employees.find((e) => e.id === id);
+                          const nm = em ? em.name || `${em.firstName} ${em.lastName}`.trim() : id;
+                          return (
+                            <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                              {nm}
+                              <button
+                                type="button"
+                                onClick={() => setTargetForm({ ...targetForm, memberIds: targetForm.memberIds.filter((m) => m !== id) })}
+                                className="hover:text-rose-600"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {targetForm.type === "Custom" ? (
@@ -2280,27 +2425,75 @@ export function SalesLeads({
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Category
-                    </Label>
-                    <Select
-                      value={targetForm.category}
-                      onValueChange={(val) => setTargetForm({ ...targetForm, category: val })}
-                    >
-                      <SelectTrigger className="text-xs h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Overall">Overall</SelectItem>
-                        {availableCategories.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Category
+                      </Label>
+                      <Select
+                        value={targetForm.category}
+                        onValueChange={(val) => setTargetForm({ ...targetForm, category: val })}
+                      >
+                        <SelectTrigger className="text-xs h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Overall">Overall</SelectItem>
+                          {availableCategories.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Lead Source
+                      </Label>
+                      <Select
+                        value={targetForm.source}
+                        onValueChange={(val) => setTargetForm({ ...targetForm, source: val, subSource: "" })}
+                      >
+                        <SelectTrigger className="text-xs h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Overall">Overall</SelectItem>
+                          {availableSources.map((s) => (
+                            <SelectItem key={s} value={s}>
+                              {s}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
+
+                  {targetForm.source !== "Overall" && (salesSettings?.source_sub_map?.[targetForm.source] || []).length > 0 && (
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Sub-Source (Optional)
+                      </Label>
+                      <Select
+                        value={targetForm.subSource || "__all__"}
+                        onValueChange={(val) => setTargetForm({ ...targetForm, subSource: val === "__all__" ? "" : val })}
+                      >
+                        <SelectTrigger className="text-xs h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">All Sub-Sources</SelectItem>
+                          {(salesSettings?.source_sub_map?.[targetForm.source] || []).map((ss) => (
+                            <SelectItem key={ss} value={ss}>
+                              {ss}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   <Button
                     type="submit"
@@ -2410,8 +2603,19 @@ export function SalesLeads({
                                     {(t.employeeName || "SR").substring(0, 2).toUpperCase()}
                                   </div>
                                   <div>
-                                    <p className="font-bold text-foreground">{t.employeeName || "Sales Rep"}</p>
-                                    <p className="text-[10px] text-muted-foreground uppercase">{t.category || "Overall"}</p>
+                                    <p className="font-bold text-foreground">
+                                      {t.employeeName || "Sales Rep"}
+                                      {Array.isArray((t as any).memberNames) && (t as any).memberNames.length > 0 && (
+                                        <span className="ml-1.5 text-[10px] font-semibold text-emerald-600">
+                                          ({(t as any).memberNames.length} {(t as any).memberNames.length === 1 ? "Member" : "Members"})
+                                        </span>
+                                      )}
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground uppercase">
+                                      {t.category || "Overall"}
+                                      {(t as any).source && (t as any).source !== "Overall" ? ` · ${(t as any).source}` : ""}
+                                      {(t as any).subSource ? ` (${(t as any).subSource})` : ""}
+                                    </p>
                                   </div>
                                 </div>
                               </td>
@@ -2529,6 +2733,8 @@ export function SalesLeads({
                     <thead>
                       <tr className="bg-muted/50 border-b border-border text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                         <th className="px-4 py-3">Source / Sub-Source</th>
+                        <th className="px-3 py-3 text-right">Target</th>
+                        <th className="px-3 py-3 text-right">Members</th>
                         <th className="px-3 py-3 text-right">Leads</th>
                         <th className="px-3 py-3 text-right">Won</th>
                         <th className="px-3 py-3 text-right">Revenue</th>
@@ -2540,6 +2746,12 @@ export function SalesLeads({
                         <Fragment key={src.name}>
                           <tr className="hover:bg-muted/30">
                             <td className="px-4 py-3 font-bold text-foreground">{src.name}</td>
+                            <td className="px-3 py-3 text-right text-muted-foreground">
+                              {src.target > 0 ? formatCurrency(src.target) : "—"}
+                            </td>
+                            <td className="px-3 py-3 text-right font-semibold" title={src.memberNames.join(", ")}>
+                              {src.memberCount}
+                            </td>
                             <td className="px-3 py-3 text-right font-semibold">{src.totalLeads}</td>
                             <td className="px-3 py-3 text-right font-semibold text-emerald-600">{src.wonDeals}</td>
                             <td className="px-3 py-3 text-right font-bold">{formatCurrency(src.revenue)}</td>
@@ -2548,6 +2760,8 @@ export function SalesLeads({
                           {src.subList.map((sub) => (
                             <tr key={`${src.name}::${sub.name}`} className="bg-muted/20 text-muted-foreground">
                               <td className="px-4 py-2 pl-7 font-medium">↳ {sub.name}</td>
+                              <td className="px-3 py-2 text-right">—</td>
+                              <td className="px-3 py-2 text-right">—</td>
                               <td className="px-3 py-2 text-right">{sub.totalLeads}</td>
                               <td className="px-3 py-2 text-right text-emerald-600 font-medium">{sub.wonDeals}</td>
                               <td className="px-3 py-2 text-right font-semibold">{formatCurrency(sub.revenue)}</td>
@@ -2558,7 +2772,7 @@ export function SalesLeads({
                       ))}
                       {sourcePerformanceList.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                          <td colSpan={7} className="py-8 text-center text-muted-foreground">
                             No sources configured yet.
                           </td>
                         </tr>
