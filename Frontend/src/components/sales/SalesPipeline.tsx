@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, LayoutGrid, Table2, Clock, FileText, Upload, X, ExternalLink, Loader2, ArrowUpRight } from "lucide-react";
 import { SearchInput } from "@/components/common/SearchInput";
 import { toast } from "@/lib/toast";
