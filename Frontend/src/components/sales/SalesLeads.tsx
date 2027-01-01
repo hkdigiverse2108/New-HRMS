@@ -912,10 +912,11 @@ export function SalesLeads({
       const isMissed = !!nextDateStr && nextDateStr < today;
       const isDueToday = !!nextDateStr && nextDateStr === today;
       const followUpList = (lead as any).followUps || (lead as any).follow_ups || [];
-      const income = lead.expectedIncome
-        ? lead.expectedIncome.startsWith("₹")
-          ? lead.expectedIncome
-          : `₹${lead.expectedIncome}`
+      const incomeStr = lead.expectedIncome != null && lead.expectedIncome !== "" ? String(lead.expectedIncome) : "";
+      const income = incomeStr
+        ? incomeStr.startsWith("₹")
+          ? incomeStr
+          : `₹${incomeStr}`
         : lead.budget
           ? formatCurrency(lead.budget)
           : "—";
@@ -1595,9 +1596,9 @@ export function SalesLeads({
                                   onClick={() => setInlineEditing({ id: leadId, field: "expectedIncome" })}
                                   className="cursor-pointer font-bold text-foreground hover:bg-muted/80 rounded px-1.5 py-1"
                                 >
-                                  {lead.expectedIncome
-                                    ? lead.expectedIncome.startsWith("₹")
-                                      ? lead.expectedIncome
+                                  {lead.expectedIncome != null && lead.expectedIncome !== ""
+                                    ? String(lead.expectedIncome).startsWith("₹")
+                                      ? String(lead.expectedIncome)
                                       : `₹${lead.expectedIncome}`
                                     : lead.budget
                                       ? formatCurrency(lead.budget)

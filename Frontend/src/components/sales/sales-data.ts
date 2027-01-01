@@ -94,7 +94,7 @@ export type Lead = {
   assignedTo?: string[] | string | undefined;
   priority: "High" | "Medium" | "Low";
   budget?: number | undefined;
-  expectedIncome?: string | undefined;
+  expectedIncome?: string | number | undefined;
   remarks?: string | undefined;
   aiScore?: number | undefined;
   isHot?: boolean | undefined;
