@@ -211,6 +211,7 @@ export function SalesLeads({
     endDate: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
     targetAmount: 100000,
     category: "Overall",
+    subCategory: "",
     source: "Overall",
     subSource: "",
   });
@@ -832,6 +833,7 @@ export function SalesLeads({
         endDate: targetForm.type === "Custom" ? targetForm.endDate : undefined,
         targetAmount: Number(targetForm.targetAmount),
         category: targetForm.category,
+        subCategory: targetForm.subCategory || undefined,
         source: targetForm.source,
         subSource: targetForm.subSource || undefined,
         currentAchievement: 0,
@@ -1828,6 +1830,7 @@ export function SalesLeads({
     const targetSrc = ((t as any).source || "Overall").toLowerCase();
     const targetSubSrc = ((t as any).subSource || (t as any).sub_source || "").toLowerCase();
     const targetCat = (t.category || "Overall").toLowerCase();
+    const targetSubCat = ((t as any).subCategory || (t as any).sub_category || "").toLowerCase();
 
     const dynamicAchieved = leads
       .filter((l) => {
@@ -1845,6 +1848,9 @@ export function SalesLeads({
           return false;
         }
         if (targetCat !== "overall" && (l.category || "Others").toLowerCase() !== targetCat) {
+          return false;
+        }
+        if (targetSubCat && ((l as any).subCategory || (l as any).sub_category || "").toLowerCase() !== targetSubCat) {
           return false;
         }
 
@@ -2432,7 +2438,7 @@ export function SalesLeads({
                       </Label>
                       <Select
                         value={targetForm.category}
-                        onValueChange={(val) => setTargetForm({ ...targetForm, category: val })}
+                        onValueChange={(val) => setTargetForm({ ...targetForm, category: val, subCategory: "" })}
                       >
                         <SelectTrigger className="text-xs h-9">
                           <SelectValue />
@@ -2470,6 +2476,30 @@ export function SalesLeads({
                       </Select>
                     </div>
                   </div>
+
+                  {targetForm.category !== "Overall" && ((salesSettings?.categories || []).find((c: any) => c.name === targetForm.category)?.subCategories || []).length > 0 && (
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Sub-Category (Optional)
+                      </Label>
+                      <Select
+                        value={targetForm.subCategory || "__all__"}
+                        onValueChange={(val) => setTargetForm({ ...targetForm, subCategory: val === "__all__" ? "" : val })}
+                      >
+                        <SelectTrigger className="text-xs h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">All Sub-Categories</SelectItem>
+                          {((salesSettings?.categories || []).find((c: any) => c.name === targetForm.category)?.subCategories || []).map((sc: string) => (
+                            <SelectItem key={sc} value={sc}>
+                              {sc}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   {targetForm.source !== "Overall" && (salesSettings?.source_sub_map?.[targetForm.source] || []).length > 0 && (
                     <div className="space-y-1.5">

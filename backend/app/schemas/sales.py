@@ -165,6 +165,7 @@ class SalesTargetBase(BaseModel):
     target_amount: float = Field(default=0.0, alias="targetAmount")
     achieved_amount: float = Field(default=0.0, alias="achievedAmount")
     category: Optional[str] = "Overall"
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
     source: Optional[str] = "Overall"
     sub_source: Optional[str] = Field(default=None, alias="subSource")
     member_ids: Optional[List[str]] = Field(default=None, alias="memberIds")
@@ -180,6 +181,7 @@ class SalesTargetUpdate(BaseModel):
     target_amount: Optional[float] = Field(default=None, alias="targetAmount")
     achieved_amount: Optional[float] = Field(default=None, alias="achievedAmount")
     category: Optional[str] = None
+    sub_category: Optional[str] = Field(default=None, alias="subCategory")
     source: Optional[str] = None
     sub_source: Optional[str] = Field(default=None, alias="subSource")
     member_ids: Optional[List[str]] = Field(default=None, alias="memberIds")

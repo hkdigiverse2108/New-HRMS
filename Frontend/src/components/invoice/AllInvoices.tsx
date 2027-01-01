@@ -1091,7 +1091,7 @@ export function AllInvoices({ setActive }: { setActive?: (path: string) => void 
                         <StatusBadge status={inv.status} />
                       </td>
                       <td className="p-3 sm:p-4">
-                        <div className="flex justify-end gap-1.5 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                        <div className="flex justify-end gap-1.5 opacity-100">
                           <button
                             type="button"
                             onClick={() => window.open(`${API_URL}/invoices/${inv.id}/pdf`, "_blank")}

@@ -563,9 +563,7 @@ class SalesRepository:
             query["type"] = target_type
 
         docs = await coll.find(query).to_list(length=1000)
-        for d in docs:
-            d["id"] = str(d.get("_id", ""))
-        return docs
+        return serialize_mongo(docs)
 
     @classmethod
     async def create_target(cls, target_dict: dict) -> dict:
@@ -574,7 +572,7 @@ class SalesRepository:
         target_dict["is_deleted"] = False
         result = await coll.insert_one(target_dict)
         target_dict["id"] = str(result.inserted_id)
-        return target_dict
+        return serialize_mongo(target_dict)
 
     @classmethod
     async def update_target(cls, target_id: str, update_dict: dict) -> Optional[dict]:
@@ -583,9 +581,7 @@ class SalesRepository:
         query["is_deleted"] = {"$ne": True}
         await coll.update_one(query, {"$set": update_dict})
         doc = await coll.find_one(query)
-        if doc:
-            doc["id"] = str(doc.get("_id", ""))
-        return doc
+        return serialize_mongo(doc) if doc else None
 
     @classmethod
     async def delete_target(cls, target_id: str) -> bool:
