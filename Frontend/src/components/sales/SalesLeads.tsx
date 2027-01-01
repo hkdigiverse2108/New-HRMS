@@ -437,18 +437,11 @@ export function SalesLeads({
 
   // Overall Stats
   const stats = useMemo(() => {
-    const activeValue = activeLeads.reduce(
-      (sum, l) => sum + (Number(l.budget) || parseFloat(l.expectedIncome?.replace(/[^0-9.]/g, "") || "0") || 0),
-      0
-    );
-    const convertedValue = convertedLeads.reduce(
-      (sum, l) => sum + (Number(l.budget) || parseFloat(l.expectedIncome?.replace(/[^0-9.]/g, "") || "0") || 0),
-      0
-    );
-    const hotValue = hotLeads.reduce(
-      (sum, l) => sum + (Number(l.budget) || parseFloat(l.expectedIncome?.replace(/[^0-9.]/g, "") || "0") || 0),
-      0
-    );
+    const leadAmountVal = (l: any) =>
+      Number(l.budget) || parseFloat(String(l.expectedIncome ?? "").replace(/[^0-9.]/g, "")) || 0;
+    const activeValue = activeLeads.reduce((sum, l) => sum + leadAmountVal(l), 0);
+    const convertedValue = convertedLeads.reduce((sum, l) => sum + leadAmountVal(l), 0);
+    const hotValue = hotLeads.reduce((sum, l) => sum + leadAmountVal(l), 0);
 
     return [
       {
