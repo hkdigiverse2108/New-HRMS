@@ -87,14 +87,22 @@ def _active_creative_proj_query() -> dict:
     return {
         "is_deleted": {"$ne": True},
         "is_archived": {"$ne": True},
-        "general.category": "Creative",
-        "general.status": {"$nin": inactive},
-        "status": {"$nin": inactive},
-        "$or": [
-            {"hold_from_date": {"$exists": False}},
-            {"hold_from_date": None},
-            {"hold_from_date": ""},
-            {"hold_from_date": {"$gt": today_ist}},
+        "general.category": {"$regex": r"^\s*creative\s*$", "$options": "i"},
+        "$and": [
+            {
+                "$or": [
+                    {"general.status": {"$exists": True, "$nin": inactive}},
+                    {"general.status": {"$exists": False}, "status": {"$nin": inactive}},
+                ]
+            },
+            {
+                "$or": [
+                    {"hold_from_date": {"$exists": False}},
+                    {"hold_from_date": None},
+                    {"hold_from_date": ""},
+                    {"hold_from_date": {"$gt": today_ist}},
+                ]
+            },
         ],
     }
 
@@ -233,10 +241,12 @@ async def get_brand_docs(
     proj_query: dict = {"is_deleted": {"$ne": True}}
     if not include_archived:
         proj_query["is_archived"] = {"$ne": True}
-        proj_query["general.status"] = {"$nin": inactive}
-        proj_query["status"] = {"$nin": inactive}
+        proj_query["$or"] = [
+            {"general.status": {"$exists": True, "$nin": inactive}},
+            {"general.status": {"$exists": False}, "status": {"$nin": inactive}},
+        ]
     if category and category.strip():
-        proj_query["general.category"] = category.strip()
+        proj_query["general.category"] = {"$regex": rf"^\s*{re.escape(category.strip())}\s*$", "$options": "i"}
     if project_id:
         if not ObjectId.is_valid(project_id):
             return {"total": 0, "items": []}
@@ -254,6 +264,7 @@ async def get_brand_docs(
             clients_map[str(c["_id"])] = c
 
     term = (brand or brand_name or project_name or search or "").strip().lower()
+    norm_term = re.sub(r"[^a-z0-9]", "", term)
     items = []
     for p in projs:
         pname = _project_name(p)
@@ -267,7 +278,8 @@ async def get_brand_docs(
                 str(cl.get("company_name") or "").lower(),
                 str(cl.get("name") or "").lower(),
             ])
-            if term not in haystack:
+            norm_haystack = re.sub(r"[^a-z0-9]", "", haystack)
+            if term not in haystack and (not norm_term or norm_term not in norm_haystack):
                 continue
 
         raw_docs = p.get("docs") if isinstance(p.get("docs"), list) else []
