@@ -56,7 +56,10 @@ def _clean_link(val: object) -> str:
     s = str(val or "").strip()
     if not s or s.lower() in ("not required", "n/a", "na", "none", "null", "-"):
         return ""
-    if s.startswith(("http://", "https://", "/")):
+    m = re.search(r"https?://\S+", s, flags=re.I)
+    if m:
+        return m.group(0)
+    if s.startswith("/"):
         return s
     if re.match(r"^(?:www\.|drive\.google\.com|docs\.google\.com|[a-z0-9-]+\.[a-z]{2,}/)", s, flags=re.I):
         return "https://" + s
