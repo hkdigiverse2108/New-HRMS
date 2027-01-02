@@ -46,6 +46,7 @@ interface PayrollRow {
   not_due_amount?: number;
   structure_deductions: number;
   penalty_deductions: number;
+  penalty_details?: { name: string; date?: string; amount: number }[];
   other_deductions: number;
   deduction: number;
   netSalary: number;
@@ -181,9 +182,24 @@ export function PayrollProcessing() {
   const monthName = MONTHS[Number(month) - 1];
   const stage: PayrollStage = run?.status ?? "not_generated";
 
-  const yearOptions = useMemo(() => {
-    const y = now.getFullYear();
-    return [y - 2, y - 1, y, y + 1].map(v => ({ label: String(v), value: String(v) }));
+  const monthYearOptions = useMemo(() => {
+    const startYear = 2027;
+    const startMonth = 1; // January 2027
+    const endYear = now.getFullYear();
+    const endMonth = now.getMonth() + 1;
+    const opts: { label: string; value: string }[] = [];
+    let y = startYear;
+    let m = startMonth;
+    while (y < endYear || (y === endYear && m <= endMonth)) {
+      const val = `${y}-${String(m).padStart(2, "0")}`;
+      opts.push({ label: `${MONTHS[m - 1]} ${y}`, value: val });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return opts;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchRun = useCallback(async () => {
@@ -344,18 +360,18 @@ export function PayrollProcessing() {
         <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
           <div className="relative flex-1 sm:flex-initial">
             <SearchableSelect
-              value={month}
-              onChange={(val) => val && setMonth(val)}
-              options={MONTH_OPTIONS}
-              className="w-full sm:w-[140px] bg-white border border-border/80 rounded-lg text-[13px] font-semibold text-foreground/80 focus:border-emerald-500 shadow-sm"
-            />
-          </div>
-          <div className="relative flex-1 sm:flex-initial">
-            <SearchableSelect
-              value={year}
-              onChange={(val) => val && setYear(val)}
-              options={yearOptions}
-              className="w-full sm:w-[100px] bg-white border border-border/80 rounded-lg text-[13px] font-semibold text-foreground/80 focus:border-emerald-500 shadow-sm"
+              value={monthKey}
+              onChange={(val) => {
+                if (!val) return;
+                const [y, m] = val.split("-");
+                if (y && m) {
+                  setYear(y);
+                  setMonth(m);
+                }
+              }}
+              options={monthYearOptions}
+              placeholder="Select month"
+              className="w-full sm:w-[180px] bg-white border border-border/80 rounded-lg text-[13px] font-semibold text-foreground/80 focus:border-emerald-500 shadow-sm"
             />
           </div>
         </div>
@@ -664,6 +680,16 @@ export function PayrollProcessing() {
                             <Line label="Loss of pay" value={`-${formatCurrency(r.lop_amount)}`} />
                             <Line label="Salary structure (PF, PT…) · pro-rata" value={`-${formatCurrency(r.structure_deductions)}`} />
                             <Line label="Penalties" value={`-${formatCurrency(r.penalty_deductions)}`} />
+                            {(r.penalty_details?.length ?? 0) > 0 && (
+                              <div className="pl-2 space-y-1 border-l-2 border-rose-200 ml-1">
+                                {r.penalty_details!.map((pd, idx) => (
+                                  <div key={idx} className="flex justify-between gap-2 text-[11px] text-muted-foreground">
+                                    <span className="truncate">{pd.name}{pd.date ? ` (${formatDate(pd.date)})` : ""}</span>
+                                    <span className="text-rose-500 font-semibold shrink-0">-{formatCurrency(pd.amount)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                             <Line label="Recoveries / other" value={`-${formatCurrency(r.other_deductions)}`} />
                           </div>
                         </div>

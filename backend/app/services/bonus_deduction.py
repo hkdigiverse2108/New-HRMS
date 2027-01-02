@@ -19,11 +19,11 @@ def penalty_pending(p: dict) -> bool:
 
 
 def penalty_applies(p: dict) -> bool:
-    """A penalty hits payroll only once it is Applied here: Active, impacting payroll, and confirmed.
+    """A penalty hits payroll when Active and impacting payroll, unless explicitly excluded (payroll_applied is False).
 
-    New penalties start Pending; Resolved and Waived penalties, or ones excluded from payroll, are never deducted.
+    Resolved and Waived penalties, or ones excluded from payroll, are never deducted.
     """
-    return (p.get("status") or "Active") == "Active" and bool(p.get("impact_payroll", True))         and p.get("payroll_applied") is True
+    return (p.get("status") or "Active") == "Active" and bool(p.get("impact_payroll", True)) and p.get("payroll_applied") is not False
 
 
 def _month_range(month: Optional[str]) -> tuple:

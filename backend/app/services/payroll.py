@@ -154,14 +154,22 @@ class PayrollService:
         return result
 
     @staticmethod
-    async def _penalties_by_employee(start: str, end: str) -> dict:
+    async def _penalties_by_employee(start: str, end: str) -> tuple[dict, dict]:
         res = await EmployeePenaltyRepository.get_all(is_deleted=False, type_filter="penalty", start_date=start, end_date=end)
         totals = defaultdict(float)
+        details = defaultdict(list)
         for p in res.get("data", []):
             if not penalty_applies(p):  # same rule as the Applied badge on Bonus & Deductions
                 continue
-            totals[str(p.get("employee_id"))] += float(p.get("price") or 0)
-        return totals
+            eid = str(p.get("employee_id"))
+            amt = float(p.get("price") or 0)
+            totals[eid] += amt
+            details[eid].append({
+                "name": p.get("penalty_type_name") or p.get("reason") or "Penalty",
+                "date": str(p.get("date") or p.get("created_at") or "").split("T")[0],
+                "amount": round(amt, 2),
+            })
+        return totals, details
 
     @staticmethod
     def _manual_amount(entries: list, kind: str, emp_id: str, department: str) -> float:
@@ -217,7 +225,7 @@ class PayrollService:
         timelines = await SalaryRevisionRepository.list_approved_timeline(end)
         attendance = await PayrollService._attendance_by_employee(start, end)
         leaves = await PayrollService._leaves_by_employee(start, end)
-        penalties = await PayrollService._penalties_by_employee(start, end)
+        penalties, penalty_details_map = await PayrollService._penalties_by_employee(start, end)
         manual_entries = await BonusDeductionRepository.list_between(start, end)
         from app.services.overtime import OvertimeService, ot_pay_for
         overtime = await OvertimeService.approved_by_employee(start, end) if rules["enable_ot"] else {}
@@ -227,6 +235,9 @@ class PayrollService:
         for emp in employees:
             emp_id = emp["_id"]
             work = emp.get("work_details") or {}
+            sys_role = str(work.get("system_role") or emp.get("role") or "").strip().lower()
+            if sys_role in ("admin", "superadmin", "subadmin"):
+                continue
             is_inactive = (
                 str(work.get("status") or emp.get("status") or "").strip().lower() == "inactive"
                 or work.get("actively_using_hrms") is False
@@ -362,6 +373,7 @@ class PayrollService:
 
             department = work.get("department") or ""
             penalty_deductions = penalties.get(emp_id, 0.0)
+            emp_penalty_details = penalty_details_map.get(emp_id, [])
             other_deductions = PayrollService._manual_amount(manual_entries, "Deduction", emp_id, department)
             bonus = PayrollService._manual_amount(manual_entries, "Bonus", emp_id, department)
             if gross <= 0:
@@ -417,6 +429,7 @@ class PayrollService:
                 "not_due_amount": not_due_amount,
                 "structure_deductions": structure_deductions,
                 "penalty_deductions": penalty_deductions,
+                "penalty_details": emp_penalty_details,
                 "other_deductions": other_deductions,
                 "deduction": round(deduction, 2),
                 "netSalary": round(max(0.0, earnings - deduction), 2),
