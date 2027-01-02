@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
 import { formatCurrency } from "./payroll-data";
 import { useSortableData } from "@/hooks/useSortableData";
 import { SortableHeader } from "@/components/ui/sortable-header";
-import { Users, Gift, MinusCircle, PlayCircle, CheckCircle2, Lock, FileSpreadsheet, FileText, Send, Loader2, ChevronDown } from "lucide-react";
+import { Users, Gift, MinusCircle, PlayCircle, CheckCircle2, Lock, Unlock, FileSpreadsheet, FileText, Send, Loader2, ChevronDown } from "lucide-react";
 import { SearchInput } from "@/components/common/SearchInput";
 import { SearchableSelect } from "@/components/ui/select";
 import { cn, formatDate } from "@/lib/utils";
@@ -212,7 +212,7 @@ export function PayrollProcessing() {
 
   const { items: sortedRuns, requestSort, sortConfig } = useSortableData(filteredRuns);
 
-  const runAction = async (action: "generate" | "approve" | "lock", successMsg: string) => {
+  const runAction = async (action: "generate" | "approve" | "lock" | "unlock", successMsg: string) => {
     setBusyAction(action);
     try {
       const res = await api.post<PayrollRun>(`/payroll/processing/${monthKey}/${action}`, {}, { showLoader: false });
@@ -232,6 +232,7 @@ export function PayrollProcessing() {
     runAction("approve", `Payroll approved — all employees verified${onHold ? ` (${onHold} kept on hold)` : ""}. Ready to lock and disburse.`);
   };
   const handleLock = () => runAction("lock", "Payroll locked. No further edits allowed.");
+  const handleUnlock = () => runAction("unlock", "Payroll unlocked — all employees reset to Pending Review.");
 
   const requireGenerated = () => {
     if (stage === "not_generated") {
@@ -463,6 +464,16 @@ export function PayrollProcessing() {
         >
           {spinner("lock") || <Lock className="h-4 w-4" />} Lock Payroll
         </button>
+
+        {stage === "locked" && canApprove && (
+          <button
+            onClick={handleUnlock}
+            disabled={!!busyAction}
+            className="flex items-center gap-2 border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap"
+          >
+            {spinner("unlock") || <Unlock className="h-4 w-4" />} Unlock Payroll
+          </button>
+        )}
 
         <button
           onClick={handleExcelExport}

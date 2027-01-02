@@ -182,8 +182,17 @@ async def lock_payroll(month: str, current_user: dict = Depends(payroll_manager)
     return res
 
 
+@router.post("/processing/{month}/unlock")
+async def unlock_payroll(month: str, current_user: dict = Depends(payroll_manager)):
+    check_admin_role(current_user)
+    res = await PayrollService.unlock(month, current_user)
+    await clear_pattern("payroll*")
+    return res
+
+
 @router.post("/processing/{month}/send-payslips")
 async def send_payslips(month: str, current_user: dict = Depends(payroll_manager)):
     res = await PayrollService.send_payslips(month, current_user)
     await clear_pattern("payroll*")
+    await clear_pattern("payroll_payslips*")
     return res

@@ -227,6 +227,10 @@ class PayrollService:
         for emp in employees:
             emp_id = emp["_id"]
             work = emp.get("work_details") or {}
+            is_inactive = (
+                str(work.get("status") or emp.get("status") or "").strip().lower() == "inactive"
+                or work.get("actively_using_hrms") is False
+            )
             joining = _date_str(work.get("joining_date")) or start
             exit_date = _date_str(work.get("last_working_date"))
             if joining > end or (exit_date and exit_date < start):
@@ -344,6 +348,11 @@ class PayrollService:
             lop_days = len(working_days) - payable_days
             per_day = gross / len(working_days) if working_days else 0
             gross = round(gross, 2)
+            # Skip 0-salary employees, and skip inactive employees who had 0 attendance/leave in this month
+            if gross <= 0:
+                continue
+            if is_inactive and present <= 0 and leave_days <= 0 and ot_hours <= 0:
+                continue
             earned = round(min(gross, earned), 2)
             # Upcoming days are not a deduction yet — they are kept apart so the month's totals stay real
             not_due_amount = round(min(gross - earned, not_due_amount), 2)
@@ -530,6 +539,28 @@ class PayrollService:
     @staticmethod
     async def lock(month: str, user: dict) -> dict:
         return await PayrollService._transition(month, "approved", "locked", user, "locked")
+
+    @staticmethod
+    async def unlock(month: str, user: dict) -> dict:
+        run = await PayrollRunRepository.get_by_month(month)
+        if not run or run.get("status") not in ("approved", "locked"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payroll is not locked or approved")
+        rows = run.get("rows", [])
+        for row in rows:
+            if row.get("review_status") == "verified":
+                row["review_status"] = "pending_review"
+                row.pop("reviewed_by", None)
+                row.pop("reviewed_at", None)
+        return await PayrollRunRepository.upsert(month, {
+            "rows": rows,
+            "status": "generated",
+            "approved_by": None,
+            "approved_at": None,
+            "locked_by": None,
+            "locked_at": None,
+            "payslips_sent_at": None,
+            "payslips_sent_by": None,
+        })
 
     @staticmethod
     async def send_payslips(month: str, user: dict) -> dict:
