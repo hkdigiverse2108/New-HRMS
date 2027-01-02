@@ -762,7 +762,7 @@ export function Payslips() {
             <tr>
               <td colSpan={2} className={`${cell} align-top py-4`}>
                 <p className="font-bold">Amount (in words)</p>
-                <p className="italic text-[12px] mt-0.5">Rupees {amountInWords(netSalary)} Only</p>
+                <p className="italic text-[12px] mt-0.5">Rupees {amountInWords(Math.round(netSalary))} Only</p>
                 <table className="mt-5 w-full border-collapse text-[12px]">
                   <thead>
                     <tr>
@@ -835,9 +835,9 @@ const joiningDate = (d?: string | null) => {
   return y && m && day ? `${day}/${m}/${y}` : d;
 };
 
-const fmtAmount = (n?: number | null) => Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const fmtAmount = (n?: number | null) => Math.round(Number(n ?? 0)).toLocaleString("en-IN", { maximumFractionDigits: 0 });
 const fmtMoney = (n?: number | null) =>
-  Number(n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  Math.round(Number(n ?? 0)).toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
   "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];

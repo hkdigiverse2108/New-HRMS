@@ -359,10 +359,10 @@ class PayrollService:
             lop_days = len(working_days) - payable_days
             per_day = gross / len(working_days) if working_days else 0
             gross = round(gross, 2)
-            # Skip 0-salary employees, and skip inactive employees who had 0 attendance/leave in this month
+            # Skip 0-salary employees, and skip employees who had 0 attendance/leave/OT in this month (whether active or inactive)
             if gross <= 0:
                 continue
-            if is_inactive and present <= 0 and leave_days <= 0 and ot_hours <= 0:
+            if present <= 0 and leave_days <= 0 and ot_hours <= 0:
                 continue
             earned = round(min(gross, earned), 2)
             # Upcoming days are not a deduction yet — they are kept apart so the month's totals stay real
