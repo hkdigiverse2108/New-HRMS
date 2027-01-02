@@ -1721,8 +1721,9 @@ export function Recognitions() {
                       <span className="text-xs text-muted-foreground">pts</span>
                     </div>
 
-                    {isAdmin && !c.isFixed && (
+                    {isAdmin && (
                       <button
+                        type="button"
                         onClick={() => {
                           setParamToDelete({ index: idx, name: c.name });
                           setDeleteParamModalOpen(true);
@@ -1745,15 +1746,15 @@ export function Recognitions() {
           SCORE ENTRY MODAL (STEPPER MODE PER PARAMETER + MATRIX TOGGLE)
          ========================================================================= */}
       <Dialog open={scoreEntryModalOpen} onOpenChange={setScoreEntryModalOpen}>
-        <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto rounded-3xl p-6 sm:p-8">
-          <DialogHeader>
-            <div className="flex items-center justify-between gap-3">
-              <DialogTitle className="text-xl font-black text-foreground flex items-center gap-2">
-                <Edit className="w-5 h-5 text-primary" />
+        <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[92vh] flex flex-col overflow-hidden rounded-3xl p-4 sm:p-6">
+          <DialogHeader className="shrink-0 pr-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <DialogTitle className="text-lg sm:text-xl font-black text-foreground flex items-center gap-2">
+                <Edit className="w-5 h-5 text-primary shrink-0" />
                 <span>Score Entry Evaluation ({selectedMonth} {selectedYear})</span>
               </DialogTitle>
               {/* Toggle Stepper vs Matrix Mode */}
-              <div className="flex items-center gap-1 bg-muted p-1 rounded-xl">
+              <div className="flex items-center gap-1 bg-muted p-1 rounded-xl shrink-0">
                 <button
                   type="button"
                   onClick={() => setScoreViewMode("stepper")}
@@ -1785,9 +1786,10 @@ export function Recognitions() {
             </DialogDescription>
           </DialogHeader>
 
+          <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden pr-1">
           {scoreViewMode === "stepper" ? (
             /* STEPPER VIEW: 1 PARAMETER AT A TIME */
-            <div className="space-y-4">
+            <div className="space-y-4 min-w-0">
               {currentCriterion ? (
                 <>
                   {/* Current Parameter Banner with Step Indicator */}
@@ -1877,7 +1879,7 @@ export function Recognitions() {
                   </div>
 
                   {/* Parameter Selection Pills */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <div className="flex flex-wrap items-center gap-1.5 pb-1 min-w-0">
                     {criteria.map((c, i) => (
                       <button
                         key={c.id || i}
@@ -1896,23 +1898,23 @@ export function Recognitions() {
                   </div>
 
                   {/* Stepper Table: Employees sorted descending by current score (highest score at top) */}
-                  <div className="border border-border/60 rounded-2xl overflow-hidden max-h-[55vh] overflow-y-auto">
+                  <div className="w-full max-w-full border border-border/60 rounded-2xl overflow-x-auto overflow-y-auto max-h-[50vh]">
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead className="bg-muted/70 border-b border-border/60 sticky top-0 z-10 text-muted-foreground font-bold uppercase tracking-wider text-[11px]">
                         <tr>
-                          <th className="p-3 w-12 text-center">#</th>
-                          <th className="p-3 min-w-[200px]">Employee</th>
-                          <th className="p-3 text-center min-w-[140px]">
+                          <th className="p-2.5 w-10 text-center">#</th>
+                          <th className="p-2.5 min-w-[160px]">Employee</th>
+                          <th className="p-2.5 text-center min-w-[115px]">
                             <div>Value / Raw Count</div>
                             <span className="text-[10px] text-muted-foreground lowercase">
                               ({currentCriterion.name.toLowerCase().includes("discipline") ? "Penalties ₹" : currentCriterion.name.toLowerCase().includes("attendance") ? "Present Days" : "Raw Count / Stat"})
                             </span>
                           </th>
-                          <th className="p-3 text-center min-w-[110px]">
+                          <th className="p-2.5 text-center min-w-[95px]">
                             <div>Rank Position</div>
                             <span className="text-[10px] text-amber-600 lowercase">(Equal Interval)</span>
                           </th>
-                          <th className="p-3 text-center min-w-[130px] text-emerald-600 dark:text-emerald-400 font-black">
+                          <th className="p-2.5 text-center min-w-[115px] text-emerald-600 dark:text-emerald-400 font-black">
                             <div>Points Awarded</div>
                             <span className="text-[10px] lowercase">(Max {currentCriterion.maxScore} pts)</span>
                           </th>
@@ -2007,7 +2009,7 @@ export function Recognitions() {
             </div>
           ) : (
             /* FULL MATRIX VIEW (HORIZONTAL ALL CRITERIA) */
-            <div className="border border-border/60 rounded-2xl overflow-hidden max-h-[60vh] overflow-y-auto">
+            <div className="w-full max-w-full border border-border/60 rounded-2xl overflow-x-auto overflow-y-auto max-h-[55vh]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/60 border-b border-border/60 sticky top-0 z-10 text-muted-foreground font-bold uppercase tracking-wider text-[11px]">
                   <tr>
@@ -2052,8 +2054,9 @@ export function Recognitions() {
               </table>
             </div>
           )}
+          </div>
 
-          <DialogFooter className="pt-4 border-t border-border/60 flex items-center justify-between sm:justify-between w-full">
+          <DialogFooter className="shrink-0 pt-4 border-t border-border/60 flex items-center justify-between sm:justify-between w-full">
             <button
               type="button"
               onClick={() => setScoreEntryModalOpen(false)}

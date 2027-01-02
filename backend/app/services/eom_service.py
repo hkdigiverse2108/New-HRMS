@@ -1,4 +1,5 @@
 from datetime import datetime, date, timedelta
+import asyncio
 from bson import ObjectId
 import pytz
 import calendar
@@ -97,29 +98,55 @@ FIXED_CRITERIA_DEFAULTS = [
 
 # --- MASTER TEMPLATE MANAGEMENT ---
 
+_master_init_lock = asyncio.Lock()
+_month_init_locks: dict[str, asyncio.Lock] = {}
+
+
+def _dedupe_criteria_docs(docs: list) -> tuple[list, list]:
+    """Keep first occurrence per normalized parameter name; return (unique_docs, duplicate_object_ids)."""
+    seen: set[str] = set()
+    unique: list = []
+    dup_ids: list = []
+    for d in docs:
+        key = str(d.get("name") or "").strip().lower()
+        if key and key in seen:
+            oid = d.get("_id")
+            if oid is not None:
+                dup_ids.append(oid)
+            continue
+        if key:
+            seen.add(key)
+        unique.append(d)
+    return unique, dup_ids
+
+
 async def get_or_init_master_criteria():
-    master = await db.eom_master_criteria.find({}).sort("order", 1).to_list(length=100)
-    if not master:
-        for idx, item in enumerate(FIXED_CRITERIA_DEFAULTS, start=1):
-            doc = {
-                "name": item["name"],
-                "maxScore": item["maxScore"],
-                "isFixed": item["isFixed"],
-                "order": item["order"],
-                "assignedPersonIds": [],
-                "createdAt": datetime.now(IST)
-            }
-            res = await db.eom_master_criteria.insert_one(doc)
-            doc["id"] = str(res.inserted_id)
-            if "_id" in doc:
-                del doc["_id"]
-            master.append(doc)
-    else:
-        for m in master:
-            m["id"] = str(m.get("_id", m.get("id")))
-            if "_id" in m:
-                del m["_id"]
-    return master
+    async with _master_init_lock:
+        master = await db.eom_master_criteria.find({}).sort("order", 1).to_list(length=100)
+        if not master:
+            for idx, item in enumerate(FIXED_CRITERIA_DEFAULTS, start=1):
+                doc = {
+                    "name": item["name"],
+                    "maxScore": item["maxScore"],
+                    "isFixed": item["isFixed"],
+                    "order": item["order"],
+                    "assignedPersonIds": [],
+                    "createdAt": datetime.now(IST)
+                }
+                res = await db.eom_master_criteria.insert_one(doc)
+                doc["id"] = str(res.inserted_id)
+                if "_id" in doc:
+                    del doc["_id"]
+                master.append(doc)
+        else:
+            master, dup_ids = _dedupe_criteria_docs(master)
+            if dup_ids:
+                await db.eom_master_criteria.delete_many({"_id": {"$in": dup_ids}})
+            for m in master:
+                m["id"] = str(m.get("_id", m.get("id")))
+                if "_id" in m:
+                    del m["_id"]
+        return master
 
 async def save_master_criteria(criteria_list: list):
     await db.eom_master_criteria.delete_many({})
@@ -146,33 +173,38 @@ async def save_master_criteria(criteria_list: list):
 # --- EMPLOYEE OF THE MONTH (PER-MONTH CRITERIA & SCORES) ---
 
 async def get_or_init_criteria(month_year: str):
-    criteria = await db.eom_criteria.find({"month_year": month_year}).sort("order", 1).to_list(length=100)
-    if not criteria:
-        # Copy from Master Template if month-specific criteria don't exist yet!
-        master = await get_or_init_master_criteria()
-        for idx, item in enumerate(master, start=1):
-            doc = {
-                "month_year": month_year,
-                "name": item["name"],
-                "maxScore": item["maxScore"],
-                "isFixed": item.get("isFixed", False),
-                "entryType": item.get("entryType", "direct"),
-                "category": item.get("category", "+ve"),
-                "order": idx,
-                "assignedPersonIds": item.get("assignedPersonIds", []),
-                "createdAt": datetime.now(IST)
-            }
-            res = await db.eom_criteria.insert_one(doc)
-            doc["id"] = str(res.inserted_id)
-            if "_id" in doc:
-                del doc["_id"]
-            criteria.append(doc)
-    else:
-        for c in criteria:
-            c["id"] = str(c.get("_id", c.get("id")))
-            if "_id" in c:
-                del c["_id"]
-    return criteria
+    lock = _month_init_locks.setdefault(month_year, asyncio.Lock())
+    async with lock:
+        criteria = await db.eom_criteria.find({"month_year": month_year}).sort("order", 1).to_list(length=100)
+        if not criteria:
+            # Copy from Master Template if month-specific criteria don't exist yet!
+            master = await get_or_init_master_criteria()
+            for idx, item in enumerate(master, start=1):
+                doc = {
+                    "month_year": month_year,
+                    "name": item["name"],
+                    "maxScore": item["maxScore"],
+                    "isFixed": item.get("isFixed", False),
+                    "entryType": item.get("entryType", "direct"),
+                    "category": item.get("category", "+ve"),
+                    "order": idx,
+                    "assignedPersonIds": item.get("assignedPersonIds", []),
+                    "createdAt": datetime.now(IST)
+                }
+                res = await db.eom_criteria.insert_one(doc)
+                doc["id"] = str(res.inserted_id)
+                if "_id" in doc:
+                    del doc["_id"]
+                criteria.append(doc)
+        else:
+            criteria, dup_ids = _dedupe_criteria_docs(criteria)
+            if dup_ids:
+                await db.eom_criteria.delete_many({"_id": {"$in": dup_ids}})
+            for c in criteria:
+                c["id"] = str(c.get("_id", c.get("id")))
+                if "_id" in c:
+                    del c["_id"]
+        return criteria
 
 async def save_criteria(month_year: str, criteria_list: list, expected_total: float = None):
     total_score = sum(float(c.get("maxScore", 0)) for c in criteria_list)
