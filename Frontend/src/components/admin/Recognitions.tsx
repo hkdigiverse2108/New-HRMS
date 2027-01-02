@@ -806,13 +806,29 @@ export function Recognitions() {
     }
   };
 
-  // Confirm Delete Custom Parameter
-  const confirmDeleteParam = () => {
-    if (paramToDelete !== null) {
-      setCriteria(criteria.filter((_, i) => i !== paramToDelete.index));
-      toast.success(`Removed parameter "${paramToDelete.name}". Click "Save Month Criteria" to save.`);
-      setDeleteParamModalOpen(false);
-      setParamToDelete(null);
+  // Confirm Delete Parameter (persists immediately for the selected month only)
+  const confirmDeleteParam = async () => {
+    if (paramToDelete === null) return;
+    const target = paramToDelete;
+    const prev = criteria;
+    const updated = criteria
+      .filter((_, i) => i !== target.index)
+      .map((c, idx) => ({ ...c, order: idx + 1 }));
+    setCriteria(updated);
+    setDeleteParamModalOpen(false);
+    setParamToDelete(null);
+    try {
+      const saved = await api.post<Criterion[]>(`/eom/criteria`, {
+        month_year: monthYearStr,
+        criteria: updated,
+      });
+      if (Array.isArray(saved)) {
+        setCriteria(saved);
+      }
+      toast.success(`Removed "${target.name}" from ${selectedMonth} ${selectedYear}.`);
+    } catch (err: any) {
+      setCriteria(prev);
+      toast.error(err?.message || "Failed to remove parameter");
     }
   };
 
