@@ -658,19 +658,38 @@ async def get_eom_attendance_stats(month_year: str, max_score: float = 15.0):
         emp_present_map[key] = sum(dates_dict.values())
 
     # 4. Fetch Approved Leaves for month (db.leave_requests)
-    # ONLY status == "Approved" (case-insensitive) counts!
+    # Prevent double deduction: apply leave cap per specific date rather than subtracting twice from base days.
     try:
         leaves_cursor = db.leave_requests.find({
             "status": {"$regex": "^approved$", "$options": "i"}
         })
         approved_leaves = await leaves_cursor.to_list(length=10000)
 
-        emp_leave_deductions = {}
         from datetime import timedelta
 
+        def parse_date(v):
+            if isinstance(v, (datetime, date)):
+                return v.date() if isinstance(v, datetime) else v
+            s = str(v).split()[0].split("T")[0]
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+                try:
+                    return datetime.strptime(s, fmt).date()
+                except ValueError:
+                    pass
+            return None
+
+        emp_fallback_deductions = {}
         for l_req in approved_leaves:
             l_emp_id = str(l_req.get("employee_id") or l_req.get("employeeId") or "").strip()
             l_emp_name = str(l_req.get("employee_name") or l_req.get("employeeName") or "").strip().lower()
+            leave_keys = set()
+            if l_emp_id:
+                leave_keys.add(l_emp_id)
+            if l_emp_name:
+                leave_keys.add(l_emp_name)
+                parts_name = l_emp_name.split()
+                if len(parts_name) >= 2:
+                    leave_keys.add(f"{parts_name[0]} {parts_name[-1]}")
 
             is_half = (
                 l_req.get("half_day") is True or
@@ -678,24 +697,10 @@ async def get_eom_attendance_stats(month_year: str, max_score: float = 15.0):
                 "half" in str(l_req.get("duration", "")).lower() or
                 "half" in str(l_req.get("type", "")).lower()
             )
-            deduction_per_day = 0.5 if is_half else 1.0
+            max_allowed_on_leave_day = 0.5 if is_half else 0.0
 
-            s_date_val = l_req.get("start_date") or l_req.get("startDate")
-            e_date_val = l_req.get("end_date") or l_req.get("endDate")
-
-            def parse_date(v):
-                if isinstance(v, (datetime, date)):
-                    return v.date() if isinstance(v, datetime) else v
-                s = str(v).split()[0].split("T")[0]
-                for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
-                    try:
-                        return datetime.strptime(s, fmt).date()
-                    except ValueError:
-                        pass
-                return None
-
-            s_d = parse_date(s_date_val)
-            e_d = parse_date(e_date_val)
+            s_d = parse_date(l_req.get("start_date") or l_req.get("startDate"))
+            e_d = parse_date(l_req.get("end_date") or l_req.get("endDate"))
 
             if s_d and e_d:
                 curr = s_d
@@ -703,24 +708,19 @@ async def get_eom_attendance_stats(month_year: str, max_score: float = 15.0):
                     if curr.year == year and curr.month == month:
                         d_str = curr.strftime("%Y-%m-%d")
                         if curr.weekday() != 6 and d_str not in unique_company_holidays:
-                            if l_emp_id:
-                                emp_leave_deductions[l_emp_id] = emp_leave_deductions.get(l_emp_id, 0.0) + deduction_per_day
-                            if l_emp_name:
-                                emp_leave_deductions[l_emp_name] = emp_leave_deductions.get(l_emp_name, 0.0) + deduction_per_day
+                            for lk in leave_keys:
+                                if lk in emp_distinct_dates and d_str in emp_distinct_dates[lk]:
+                                    emp_distinct_dates[lk][d_str] = min(emp_distinct_dates[lk][d_str], max_allowed_on_leave_day)
                     curr += timedelta(days=1)
             else:
                 dur_days = float(l_req.get("leaveDays") or l_req.get("days") or (0.5 if is_half else 1.0))
-                if l_emp_id:
-                    emp_leave_deductions[l_emp_id] = emp_leave_deductions.get(l_emp_id, 0.0) + dur_days
-                if l_emp_name:
-                    emp_leave_deductions[l_emp_name] = emp_leave_deductions.get(l_emp_name, 0.0) + dur_days
+                for lk in leave_keys:
+                    emp_fallback_deductions[lk] = emp_fallback_deductions.get(lk, 0.0) + dur_days
 
-        # Apply leave deductions to present days count
         for key in list(emp_present_map.keys()):
-            base_days = emp_present_map[key]
-            deduction = emp_leave_deductions.get(key, 0.0)
-            net_days = max(0.0, base_days - deduction)
-            emp_present_map[key] = round(net_days, 1)
+            dates_dict = emp_distinct_dates.get(key, {})
+            net_days = sum(dates_dict.values()) - emp_fallback_deductions.get(key, 0.0)
+            emp_present_map[key] = round(max(0.0, net_days), 1)
 
     except Exception as err:
         print("Error processing approved leave deductions for EOM:", err)
