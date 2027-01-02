@@ -56,9 +56,11 @@ def _clean_link(val: object) -> str:
     s = str(val or "").strip()
     if not s or s.lower() in ("not required", "n/a", "na", "none", "null", "-"):
         return ""
-    if not (s.startswith("http://") or s.startswith("https://") or s.startswith("/")):
-        return ""
-    return s
+    if s.startswith(("http://", "https://", "/")):
+        return s
+    if re.match(r"^(?:www\.|drive\.google\.com|docs\.google\.com|[a-z0-9-]+\.[a-z]{2,}/)", s, flags=re.I):
+        return "https://" + s
+    return ""
 
 
 def _project_name(proj: dict | None) -> str:
