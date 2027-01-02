@@ -183,8 +183,8 @@ export function PayrollProcessing() {
   const stage: PayrollStage = run?.status ?? "not_generated";
 
   const monthYearOptions = useMemo(() => {
-    const startYear = 2027;
-    const startMonth = 1; // January 2027
+    const startYear = 2026;
+    const startMonth = 10; // October 2026
     const endYear = now.getFullYear();
     const endMonth = now.getMonth() + 1;
     const opts: { label: string; value: string }[] = [];
