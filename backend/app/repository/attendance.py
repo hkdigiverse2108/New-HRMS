@@ -56,6 +56,31 @@ class AttendanceRepository:
         return serialize_mongo(doc)
 
     @classmethod
+    async def get_latest_pending_punch_out(cls, employee_id: str, before_date: str) -> Optional[Dict[str, Any]]:
+        """Find the most recent attendance record before `before_date` that has an unclosed punch-in,
+        skipping intervening On Leave / Holiday / Weekend / Absent records."""
+        collection = await cls.get_collection()
+        cursor = collection.find(
+            {"employee_id": employee_id, "date": {"$lt": before_date}},
+            sort=[("date", -1), ("_id", -1)],
+            limit=30,
+        )
+        async for doc in cursor:
+            punches = doc.get("punches") or []
+            open_punch = next(
+                (p for p in punches if p.get("check_in") and p.get("check_in") != "--" and (not p.get("check_out") or p.get("check_out") == "--")),
+                None,
+            )
+            has_check_in = doc.get("check_in") and doc.get("check_in") != "--"
+            has_check_out = doc.get("check_out") and doc.get("check_out") != "--"
+            if open_punch or (has_check_in and not has_check_out):
+                serialized = serialize_mongo(doc)
+                if open_punch and (not serialized.get("check_in") or serialized.get("check_in") == "--"):
+                    serialized["check_in"] = open_punch.get("check_in")
+                return serialized
+        return None
+
+    @classmethod
     async def get_record_by_id(cls, record_id: str) -> Optional[Dict[str, Any]]:
         collection = await cls.get_collection()
         try:

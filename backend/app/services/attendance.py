@@ -369,32 +369,23 @@ class AttendanceService:
     @classmethod
     async def check_pending_punch_out(cls, employee_id: str) -> Dict[str, Any]:
         """
-        Checks if the employee's last attendance record has a checkIn but NO checkOut.
-        If the record date is before today, it's a pending unclosed session that MUST be resolved.
+        Checks if the employee has any recent attendance record before today with an open punch-in and NO punch-out
+        (even if intervening On Leave / Holiday / Weekend records exist).
         """
-        last = await AttendanceRepository.get_last_record(employee_id)
+        today_str = format_date_ist(get_now_ist())
+        last = await AttendanceRepository.get_latest_pending_punch_out(employee_id, today_str)
         if not last:
             return {"has_pending": False, "pending_record": None}
 
-        today_str = format_date_ist(get_now_ist())
-        record_date = last.get("date", "")
-
-        has_check_in = last.get("check_in") and last.get("check_in") != "--"
-        has_check_out = last.get("check_out") and last.get("check_out") != "--"
-
-        # If previous date has check-in but no check-out, it's an unclosed pending session!
-        if record_date < today_str and has_check_in and not has_check_out:
-            return {
-                "has_pending": True,
-                "pending_record": {
-                    "record_id": last["id"],
-                    "date": record_date,
-                    "check_in": last.get("check_in"),
-                    "employee_name": last.get("employee_name", "Employee")
-                }
+        return {
+            "has_pending": True,
+            "pending_record": {
+                "record_id": last["id"],
+                "date": last.get("date", ""),
+                "check_in": last.get("check_in"),
+                "employee_name": last.get("employee_name", "Employee")
             }
-
-        return {"has_pending": False, "pending_record": None}
+        }
 
     @classmethod
     async def resolve_pending_punch_out(
