@@ -277,9 +277,15 @@ export function Recognitions() {
         api.get<any>(`/eom/month-config?month_year=${monthYearStr}`, { showLoader: false }).catch(() => null),
       ]);
 
-      const sortedCriteria = Array.isArray(cRes)
-        ? [...cRes].sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)))
-        : [];
+      const seenNames = new Set<string>();
+      const sortedCriteria = (Array.isArray(cRes) ? [...cRes] : [])
+        .sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)))
+        .filter((c) => {
+          const key = String(c.name || "").trim().toLowerCase();
+          if (!key || seenNames.has(key)) return false;
+          seenNames.add(key);
+          return true;
+        });
       setCriteria(sortedCriteria);
       setLeaderboard(lRes?.leaderboard || []);
       setMonthHistory(Array.isArray(hRes) ? hRes : []);

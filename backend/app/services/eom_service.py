@@ -149,6 +149,7 @@ async def get_or_init_master_criteria():
         return master
 
 async def save_master_criteria(criteria_list: list):
+    criteria_list, _ = _dedupe_criteria_docs(criteria_list)
     await db.eom_master_criteria.delete_many({})
     saved = []
     for idx, c in enumerate(criteria_list, start=1):
@@ -207,6 +208,7 @@ async def get_or_init_criteria(month_year: str):
         return criteria
 
 async def save_criteria(month_year: str, criteria_list: list, expected_total: float = None):
+    criteria_list, _ = _dedupe_criteria_docs(criteria_list)
     total_score = sum(float(c.get("maxScore", 0)) for c in criteria_list)
     if expected_total is not None and abs(total_score - expected_total) > 0.01:
         raise ValueError(f"Total max score must be exactly {expected_total}. Current total is {round(total_score, 2)}.")
@@ -421,6 +423,7 @@ async def clone_criteria(from_month_year: str, to_month_year: str):
     source_criteria = await db.eom_criteria.find({"month_year": from_month_year}).sort("order", 1).to_list(length=100)
     if not source_criteria:
         return await get_or_init_criteria(to_month_year)
+    source_criteria, _ = _dedupe_criteria_docs(source_criteria)
     
     # Delete existing criteria for to_month_year
     await db.eom_criteria.delete_many({"month_year": to_month_year})
