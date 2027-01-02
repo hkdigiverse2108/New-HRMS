@@ -123,24 +123,34 @@ class PayrollService:
         return result
 
     @staticmethod
-    async def _leaves_by_employee(start: str, end: str) -> dict:
-        """employee_id -> date -> {weight, unpaid} of approved leaves.
-
-        weight is 1 for a full day and 0.5 for a half day; unpaid marks an Unpaid / LOP leave type,
-        which is deducted directly instead of using the paid leave quota.
+    async def _leaves_by_employee(start: str, end: str) -> tuple[dict, dict]:
+        """employee_id -> date -> {weight, unpaid} of approved leaves,
+        plus blocked_dates[emp_id] for deleted/rejected/pending leaves so stale attendance remarks don't count.
         """
         collection = get_database()["leave_requests"]
         result = defaultdict(dict)
-        query = {"status": "Approved", "start_date": {"$lte": end}, "end_date": {"$gte": start}, "is_deleted": {"$ne": True}}
+        blocked = defaultdict(set)
+        query = {"start_date": {"$lte": end}, "end_date": {"$gte": start}}
         async for lv in collection.find(query):
-            weight = 0.5 if lv.get("day_type") in HALF_DAY_TYPES else 1.0
-            unpaid = _is_unpaid_type(lv.get("type") or lv.get("leave_type"))
+            is_del = bool(lv.get("is_deleted") or lv.get("is_delete") or lv.get("isDeleted"))
+            is_approved = str(lv.get("status") or "").strip().lower() == "approved" and not is_del
             try:
                 d = datetime.strptime(lv["start_date"][:10], "%Y-%m-%d").date()
                 last = datetime.strptime(lv["end_date"][:10], "%Y-%m-%d").date()
             except (KeyError, ValueError):
                 continue
-            days = result[str(lv.get("employee_id"))]
+            eid = str(lv.get("employee_id"))
+            if not is_approved:
+                while d <= last:
+                    key = d.isoformat()
+                    if start <= key <= end:
+                        blocked[eid].add(key)
+                    d += timedelta(days=1)
+                continue
+
+            weight = 0.5 if lv.get("day_type") in HALF_DAY_TYPES else 1.0
+            unpaid = _is_unpaid_type(lv.get("type") or lv.get("leave_type"))
+            days = result[eid]
             while d <= last:
                 key = d.isoformat()
                 if start <= key <= end:
@@ -151,7 +161,7 @@ class PayrollService:
                         # Overlapping requests: a paid one wins over an unpaid one
                         prev["unpaid"] = prev["unpaid"] and unpaid
                 d += timedelta(days=1)
-        return result
+        return result, blocked
 
     @staticmethod
     async def _penalties_by_employee(start: str, end: str) -> tuple[dict, dict]:
@@ -224,7 +234,7 @@ class PayrollService:
         # Every approved revision effective by month end, so a mid-month revision is paid pro-rata per day
         timelines = await SalaryRevisionRepository.list_approved_timeline(end)
         attendance = await PayrollService._attendance_by_employee(start, end)
-        leaves = await PayrollService._leaves_by_employee(start, end)
+        leaves, blocked_leave_dates = await PayrollService._leaves_by_employee(start, end)
         penalties, penalty_details_map = await PayrollService._penalties_by_employee(start, end)
         manual_entries = await BonusDeductionRepository.list_between(start, end)
         from app.services.overtime import OvertimeService, ot_pay_for
@@ -251,6 +261,7 @@ class PayrollService:
 
             emp_att = attendance.get(emp_id, {})
             emp_leave = leaves.get(emp_id, {})
+            emp_blocked_leaves = blocked_leave_dates.get(emp_id, set())
             present = absent = leave_days = ot_hours = ot_pay = 0.0
             not_joined = after_exit = 0
             half_day_converted = 0
@@ -282,11 +293,12 @@ class PayrollService:
                     salary_changes.append({"date": d, "gross": float(structure.get("gross") or 0)})
                 prev_structure_id = sid
                 day = emp_att.get(d) or {"worked": False, "hours": 0.0, "closed": False, "leave": 0.0}
-                # Approved leave requests and attendance leave marks both count
+                # Approved leave requests and attendance leave marks both count (unless date only has deleted/rejected/pending leave)
                 request = emp_leave.get(d) or {"weight": 0.0, "unpaid": False}
-                leave_w = max(day["leave"], request["weight"])
+                att_leave = 0.0 if (d in emp_blocked_leaves and request["weight"] == 0) else day["leave"]
+                leave_w = max(att_leave, request["weight"])
                 # Unpaid / LOP leave type only when the request is what marks the day as leave
-                forced_unpaid = request["unpaid"] and request["weight"] >= day["leave"]
+                forced_unpaid = request["unpaid"] and request["weight"] >= att_leave
                 elapsed = d <= cutoff
                 in_progress = d == today and not day["closed"]
                 worked_part = day_leave = not_due = 0.0

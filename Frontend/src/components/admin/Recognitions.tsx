@@ -263,6 +263,24 @@ export function Recognitions() {
   >({});
   const highlightTimerRef = useRef<NodeJS.Timeout | null>(null);
 
+  const monthYearOptions = (() => {
+    const startYear = 2026;
+    const startMonth = 10; // October 2026
+    const opts: { label: string; value: string }[] = [];
+    let y = startYear;
+    let m = startMonth;
+    while (y < currentYearNum || (y === currentYearNum && m <= currentMonthIdx + 1)) {
+      const mName = MONTHS[m - 1] ?? "January";
+      opts.push({ label: `${mName} ${y}`, value: `${y}-${String(m).padStart(2, "0")}` });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return opts;
+  })();
+
   const yearOptions = Array.from({ length: 5 }, (_, i) => currentYearNum - i);
 
   // Load Criteria, Leaderboard, Employees, and Month History
@@ -1303,26 +1321,26 @@ export function Recognitions() {
             </>
           )}
 
-          {/* Month / Year Pickers */}
-          <div className="col-span-2 sm:col-span-1 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-1.5">
-            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-              <SelectTrigger className="w-full sm:w-[125px] rounded-xl font-bold text-xs">
+          {/* Combined Month & Year Picker */}
+          <div className="col-span-2 sm:col-span-1 flex items-center">
+            <Select
+              value={monthYearStr}
+              onValueChange={(val) => {
+                const [yStr, mStr] = val.split("-");
+                const mIdx = Number(mStr) - 1;
+                const mName = MONTHS[mIdx];
+                if (yStr && mName) {
+                  setSelectedYear(yStr);
+                  setSelectedMonth(mName);
+                }
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-[165px] rounded-xl font-bold text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {MONTHS.map((m) => (
-                  <SelectItem key={m} value={m}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedYear} onValueChange={setSelectedYear}>
-              <SelectTrigger className="w-full sm:w-[95px] rounded-xl font-bold text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions.map((y) => (
-                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                {monthYearOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
