@@ -53,6 +53,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { API_URL } from "@/lib/config";
 import { toast } from "sonner";
 import { useUser } from "@/hooks/useUser";
 import { cn } from "@/lib/utils";
@@ -305,8 +306,16 @@ export function Recognitions() {
           return true;
         });
       setCriteria(sortedCriteria);
-      setLeaderboard(lRes?.leaderboard || []);
       setMonthHistory(Array.isArray(hRes) ? hRes : []);
+      const resolveAvatarUrl = (rawAvatar: string | undefined, name: string) => {
+        const av = String(rawAvatar || "").trim();
+        if (av) {
+          if (av.startsWith("http://") || av.startsWith("https://") || av.startsWith("data:")) return av;
+          if (av.startsWith("/")) return `${API_URL}${av}`;
+          return `${API_URL}/${av}`;
+        }
+        return `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(name || "Employee")}`;
+      };
 
       const rawEmps = Array.isArray(eRes) ? eRes : (eRes?.data || eRes?.employees || []);
       const mappedEmps = rawEmps.map((emp: any) => {
@@ -319,9 +328,22 @@ export function Recognitions() {
           department: w.department || emp.department || "General",
           designation: w.designation || emp.designation || "Staff",
           role: w.system_role || emp.role || "Employee",
-          avatar: p.profile_picture || emp.avatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(fullName)}`
+          avatar: resolveAvatarUrl(p.profile_picture || p.profile_photo || emp.profile_photo || emp.avatar, fullName)
         };
       });
+      const empById = new Map<string, any>(mappedEmps.map((e: any) => [e.id, e]));
+      const rawLeaderboard = Array.isArray(lRes?.leaderboard) ? lRes.leaderboard : [];
+      const enrichedLeaderboard = rawLeaderboard.map((row: any) => {
+        const matched = empById.get(String(row.employeeId || ""));
+        const rowName = row.name || matched?.name || "Employee";
+        return {
+          ...row,
+          department: (row.department && row.department !== "General") ? row.department : (matched?.department || "General"),
+          designation: (row.designation && row.designation !== "Staff") ? row.designation : (matched?.designation || "Staff"),
+          avatar: resolveAvatarUrl(row.avatar || matched?.avatar, rowName),
+        };
+      });
+      setLeaderboard(enrichedLeaderboard);
       setEmployees(mappedEmps);
 
       if (cfgRes) {

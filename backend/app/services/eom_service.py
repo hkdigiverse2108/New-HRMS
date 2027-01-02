@@ -1201,7 +1201,7 @@ async def calculate_eom_leaderboard(month_year: str):
     inactive_statuses = ["inactive", "Inactive", "INACTIVE", "terminated", "Terminated", "TERMINATED", "resigned", "Resigned", "RESIGNED"]
     raw_employees = await db.employees.find(
         {"status": {"$nin": inactive_statuses}},
-        {"_id": 1, "name": 1, "role": 1, "personal_info.first_name": 1, "personal_info.last_name": 1, "personal_info.profile_photo": 1, "profile_photo": 1, "avatar": 1, "work_details": 1},
+        {"_id": 1, "name": 1, "role": 1, "personal_info.first_name": 1, "personal_info.last_name": 1, "personal_info.profile_picture": 1, "personal_info.profile_photo": 1, "profile_photo": 1, "avatar": 1, "work_details": 1},
     ).to_list(length=1000)
 
     # Always exclude Admins from EOM candidates
@@ -1264,12 +1264,20 @@ async def calculate_eom_leaderboard(month_year: str):
             c_scores[cid] = round(avg_sc, 2)
             total_score += avg_sc
 
+        pi = emp.get("personal_info") or {}
+        emp_avatar = (
+            pi.get("profile_picture")
+            or pi.get("profile_photo")
+            or emp.get("profile_photo")
+            or emp.get("avatar")
+            or ""
+        )
         leaderboard.append({
             "employeeId": emp_id,
             "name": emp_name,
-            "department": emp.get("department", "General"),
-            "designation": emp.get("designation", "Staff"),
-            "avatar": emp.get("avatar", ""),
+            "department": get_emp_dept(emp),
+            "designation": get_emp_desig(emp),
+            "avatar": emp_avatar,
             "criteriaScores": c_scores,
             "totalScore": round(total_score, 2),
         })
