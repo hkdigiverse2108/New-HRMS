@@ -156,6 +156,22 @@ export function Index() {
     if (typeof window !== 'undefined') {
       const search = window.location.search || "";
       const pathname = window.location.pathname || "/";
+      const sp = new URLSearchParams(search);
+      if (sp.get("open_cc") === "1") {
+        const pid = sp.get("project_id");
+        const cid = sp.get("cc_item_id");
+        const mo = sp.get("month");
+        if (pid) localStorage.setItem("hrms_selected_project_id", pid);
+        if (cid) localStorage.setItem("hrms_cc_highlight_id", cid);
+        if (mo) localStorage.setItem("hrms_cc_target_month", mo);
+        localStorage.setItem("activeSidebarTab", "/work/projects");
+        setActiveState("/work/projects");
+        window.dispatchEvent(new CustomEvent("navigate_tab", { detail: "/work/projects" }));
+        try {
+          window.history.replaceState({}, '', '/');
+        } catch {}
+        return;
+      }
       // If credentials were leaked in query string, clean them out immediately
       if (search.includes("email=") || search.includes("password=")) {
         try {
